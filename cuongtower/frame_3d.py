@@ -92,6 +92,7 @@ def solve_tower_frame_3d(
     support_type: str = "fixed",
     bolt_grade: str = "5.6",
     curve: str = "b",
+    nodal_moments_knm: Dict[int, Tuple[float, float, float]] | None = None,
 ) -> Tuple[Dict[int, float], Dict[int, Tuple[float, float, float]]]:
     """Giải hệ khung không gian 3D (6 DOF/nút) có xét mô-men uốn M_tư và liên kết chân cột Ngàm/Khớp.
 
@@ -106,6 +107,10 @@ def solve_tower_frame_3d(
 
     for nid, (fx, fy, fz) in model.nodal_loads_kn.items():
         F[6 * nid : 6 * nid + 3] = (fx, fy, fz)
+    if nodal_moments_knm:
+        for nid, (mx, my, mz) in nodal_moments_knm.items():
+            if 0 <= nid < n_nodes:
+                F[6 * nid + 3 : 6 * nid + 6] = (mx, my, mz)
 
     elem_cache = []
     for m in model.members:
