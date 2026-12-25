@@ -34,7 +34,7 @@ from cuongtower.cad_io import (
     import_tower_from_dxf_bytes,
 )
 from cuongtower.frame_3d import solve_tower_frame_3d
-from cuongtower.grouping import build_symmetric_groups
+from cuongtower.grouping import auto_select_symmetric_groups, build_symmetric_groups
 from cuongtower.modal import run_modal_analysis
 from cuongtower.load_cases import (
     ArmLoadInput,
@@ -741,11 +741,55 @@ with tab_3d:
     # --- BẢNG GOM NHÓM THANH ĐỒNG DẠNG (ĐỐI XỨNG 4 MẶT: 4 / 8 THANH) ---
     sym_groups, mem_to_sym_group = build_symmetric_groups(t_model)
     st.divider()
-    g_hdr_c1, g_hdr_c2 = st.columns([2.2, 1.0])
+    g_hdr_c1, g_hdr_c2, g_hdr_c3 = st.columns([1.8, 1.1, 1.0])
     g_hdr_c1.markdown(
         f"#### 🧩 Bảng gom nhóm thanh đồng dạng ({len(t_model.members)} thanh → **{len(sym_groups)} nhóm** đối xứng 4/8 thanh)"
     )
-    if g_hdr_c2.button("🔄 Đồng bộ mã nhóm [1]..[n] sang Báo cáo", use_container_width=True):
+    if g_hdr_c2.button("🪄 Tự chọn tiết diện theo nhóm", type="primary", use_container_width=True):
+        sym_groups, grp_logs = auto_select_symmetric_groups(
+            t_model,
+            lib,
+            max_iters=3,
+            min_b_mm=min_b_opt,
+            min_t_mm=min_t_opt,
+            bolt_grade=bolt_grade,
+            curve=curve,
+        )
+        if use_frame_3d:
+            m_tu_map, base_m_map = solve_tower_frame_3d(
+                t_model,
+                lib,
+                support_type=support_type,
+                bolt_grade=bolt_grade,
+                curve=curve,
+                nodal_moments_knm=manual_moments_knm if manual_moments_knm else None,
+            )
+            st.session_state.base_moments_knm = base_m_map
+            st.session_state.member_moments_knm = m_tu_map
+            sym_groups, _ = build_symmetric_groups(t_model)
+        st.session_state.group_opt_log = grp_logs
+        st.session_state.members_df = pd.DataFrame(
+            [
+                {
+                    "Nhóm": g.group_code,
+                    "Thanh": g.member_ids_str,
+                    "Loại thanh": g.member_type,
+                    "Tiết diện": g.section_name.split(",")[0].strip(),
+                    "L (m)": g.length_m,
+                    "μ": next((mm.mu for mm in t_model.members if mm.id == g.governing_id), 1.0),
+                    "N_max (kN)": g.n_max_kn,
+                    "N_min (kN)": g.n_min_kn,
+                    "M_tư max (kN·m)": g.m_tu_knm,
+                    "M_tư min (kN·m)": g.m_tu_knm,
+                    "TH kéo": t_model.config.load_case.split(" ")[0],
+                    "TH nén": t_model.config.load_case.split(" ")[0],
+                }
+                for g in sym_groups
+            ]
+        )
+        st.rerun()
+
+    if g_hdr_c3.button("🔄 Đồng bộ [1]..[n] sang Báo cáo", use_container_width=True):
         grp_rows_sync = []
         for g in sym_groups:
             gov_m = next((mm for mm in t_model.members if mm.id == g.governing_id), None)
@@ -800,6 +844,9 @@ with tab_3d:
         for g in sym_groups
     ]
     st.dataframe(pd.DataFrame(sym_table_rows), use_container_width=True, hide_index=True, height=340)
+    if st.session_state.get("group_opt_log"):
+        for ln in st.session_state.group_opt_log:
+            st.caption(f"• {ln}")
 
 # ==========================================================
 # TAB 1B: PHÂN TÍCH DAO ĐỘNG RIÊNG 3D (MODE 1–10)
