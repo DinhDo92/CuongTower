@@ -33,12 +33,16 @@ def results_to_dataframe(results: Iterable[MemberCheckResult]) -> pd.DataFrame:
                 "φ": r.phi,
                 "f (MPa)": r.f_mpa,
                 "N_max (kN)": r.n_max_kn,
+                "M_tư max (kN·m)": r.m_max_knm,
                 "N_min (kN)": r.n_min_kn,
+                "M_tư min (kN·m)": r.m_min_knm,
                 "σ_max (MPa)": r.sigma_max_mpa,
                 "σ_min (MPa)": r.sigma_min_mpa,
                 "HSUD": r.hsud,
                 "N_max (kgf)": r.n_max_kgf,
+                "M_tư max (kg·cm)": r.m_max_kgcm,
                 "N_min (kgf)": r.n_min_kgf,
+                "M_tư min (kg·cm)": r.m_min_kgcm,
                 "σ_max (kgf/cm²)": r.sigma_max_kgf_cm2,
                 "σ_min (kgf/cm²)": r.sigma_min_kgf_cm2,
                 "BL M16": r.bolts_m16,
@@ -290,7 +294,9 @@ def export_report_html(
               <td>{r.lambda_tt:.1f} / {r.lambda_limit:.0f}</td>
               <td>{r.phi:.3f}</td>
               <td>{r.n_max_kn:.1f}<br><span class="sub">({r.n_max_kgf:.0f} kgf)</span></td>
+              <td>{r.m_max_knm:.2f}<br><span class="sub">({r.m_max_kgcm:.0f})</span></td>
               <td>{r.n_min_kn:.1f}<br><span class="sub">({r.n_min_kgf:.0f} kgf)</span></td>
+              <td>{r.m_min_knm:.2f}<br><span class="sub">({r.m_min_kgcm:.0f})</span></td>
               <td>{r.sigma_max_mpa:.1f}<br><span class="sub">({r.sigma_max_kgf_cm2:.0f})</span></td>
               <td>{r.sigma_min_mpa:.1f}<br><span class="sub">({r.sigma_min_kgf_cm2:.0f})</span></td>
               <td><strong>{r.hsud:.3f}</strong></td>
@@ -378,7 +384,9 @@ def export_report_html(
         <th>λ<sub>tt</sub> / [λ<sub>gh</sub>]</th>
         <th>φ</th>
         <th>N<sub>max</sub> (kN)<br>(kgf)</th>
+        <th>M<sub>tư</sub> max<br>(kN·m / kg·cm)</th>
         <th>N<sub>min</sub> (kN)<br>(kgf)</th>
+        <th>M<sub>tư</sub> min<br>(kN·m / kg·cm)</th>
         <th>σ<sub>max</sub> (MPa)<br>(kgf/cm²)</th>
         <th>σ<sub>min</sub> (MPa)<br>(kgf/cm²)</th>
         <th>HSUD</th>
