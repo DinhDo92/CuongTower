@@ -160,6 +160,8 @@ def df_to_member_inputs(df: pd.DataFrame) -> list[MemberInput]:
                 mu=float(row["μ"]),
                 n_max_kn=float(row["N_max (kN)"]),
                 n_min_kn=float(row["N_min (kN)"]),
+                m_max_knm=float(row.get("M_tư max (kN·m)", 0.0) or 0.0),
+                m_min_knm=float(row.get("M_tư min (kN·m)", 0.0) or 0.0),
                 th_max=str(row["TH kéo"]),
                 th_min=str(row["TH nén"]),
                 gamma_c=float(gamma_c),
@@ -404,6 +406,8 @@ with tab_3d:
                         "μ": m.mu,
                         "N_max (kN)": round(max(m.axial_kn, 0.0), 1),
                         "N_min (kN)": round(min(m.axial_kn, 0.0), 1),
+                        "M_tư max (kN·m)": m.check.m_max_knm if m.check else 0.0,
+                        "M_tư min (kN·m)": m.check.m_min_knm if m.check else 0.0,
                         "TH kéo": t_model.config.load_case.split(" ")[0],
                         "TH nén": t_model.config.load_case.split(" ")[0],
                     }
@@ -425,6 +429,8 @@ with tab_3d:
                         "μ": m.mu,
                         "N_max (kN)": round(max(m.axial_kn, 0.0), 1),
                         "N_min (kN)": round(min(m.axial_kn, 0.0), 1),
+                        "M_tư max (kN·m)": m.check.m_max_knm if m.check else 0.0,
+                        "M_tư min (kN·m)": m.check.m_min_knm if m.check else 0.0,
                         "TH kéo": t_model.config.load_case.split(" ")[0],
                         "TH nén": t_model.config.load_case.split(" ")[0],
                     }
@@ -541,6 +547,7 @@ with tab_3d:
                 "L (m)": round(m.length_m, 2),
                 "N_max (kN)": m.check.n_max_kn,
                 "N_min (kN)": m.check.n_min_kn,
+                "M_tư (kN·m)": round(max(m.check.m_max_knm, m.check.m_min_knm), 3),
                 "σ_max (MPa)": m.check.sigma_max_mpa,
                 "σ_min (MPa)": m.check.sigma_min_mpa,
                 "λ_tt/[λ]": f"{m.check.lambda_tt:.1f}/{m.check.lambda_limit:.0f}",
@@ -1050,10 +1057,10 @@ with tab_check:
     display_cols = [
         "Nhóm", "Thanh", "Loại thanh", "Tiết diện", "Mác thép",
         "A (cm²)", "r_min (cm)", "L_tt (cm)", "λ_tt", "[λ_gh]", "φ",
-        "N_max (kN)", "N_min (kN)", "σ_max (MPa)", "σ_min (MPa)", "HSUD",
+        "N_max (kN)", "M_tư max (kN·m)", "N_min (kN)", "M_tư min (kN·m)", "σ_max (MPa)", "σ_min (MPa)", "HSUD",
     ]
     if show_secondary:
-        display_cols += ["N_max (kgf)", "N_min (kgf)", "σ_max (kgf/cm²)", "σ_min (kgf/cm²)"]
+        display_cols += ["N_max (kgf)", "M_tư max (kg·cm)", "N_min (kgf)", "M_tư min (kg·cm)", "σ_max (kgf/cm²)", "σ_min (kgf/cm²)"]
     display_cols += ["BL M16", "BL M20", "BL M24", "KL (kg)", "Kết luận", "Ghi chú"]
 
     st.dataframe(res_df[display_cols], use_container_width=True, hide_index=True)
