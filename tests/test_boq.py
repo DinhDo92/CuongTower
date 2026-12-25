@@ -14,6 +14,7 @@ def _dummy_res(section: str, weight_kg: float) -> MemberCheckResult:
         length_m=1.0, mu=1.0, l_tt_cm=100.0, lambda_tt=50.0,
         lambda_limit=120.0, phi=0.85, f_mpa=233.3, f_allow_mpa=233.3,
         n_max_kn=0.0, n_min_kn=0.0, n_max_kgf=0.0, n_min_kgf=0.0,
+        m_max_knm=0.0, m_min_knm=0.0, m_max_kgcm=0.0, m_min_kgcm=0.0, w_cm3=10.0,
         sigma_max_mpa=0.0, sigma_min_mpa=0.0,
         sigma_max_kgf_cm2=0.0, sigma_min_kgf_cm2=0.0,
         th_max="CB1", th_min="CB1", hsud_stress=0.0, hsud_slender=0.4, hsud=0.0,
