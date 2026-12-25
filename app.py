@@ -5,7 +5,14 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from cuongtower import BOLT_GRADES, STEEL_GRADES, build_default_library
+from cuongtower import BOLT_GRADES, STEEL_GRADES
+from cuongtower.sections import (
+    Section,
+    build_library_with_custom,
+    delete_custom_section,
+    reset_custom_sections,
+    save_custom_section,
+)
 from cuongtower.design_engine import (
     MEMBER_TYPE_SLENDERNESS,
     MemberInput,
@@ -47,6 +54,7 @@ from cuongtower.tower_3d import (
     TOWER_PRESETS,
     TowerConfig,
     apply_load_case,
+    apply_manual_top_loads,
     generate_tower_model,
     optimize_tower_sections,
     solve_tower_fem,
@@ -82,7 +90,7 @@ st.markdown(
 
 @st.cache_resource
 def load_library(l_grade: str, hl_grade: str):
-    return build_default_library(l_grade=l_grade, hl_grade=hl_grade)
+    return build_library_with_custom(l_grade=l_grade, hl_grade=hl_grade)
 
 
 # --- SIDEBAR: THIẾT LẬP DỰ ÁN ---
@@ -360,10 +368,65 @@ with tab_3d:
         support_type = "fixed" if sup_choice.startswith("Ngàm") else "pinned"
         use_frame_3d = model_choice.startswith("Khung")
 
+        st.divider()
+        st.markdown("#### ✋ Nhập tay lực đầu cột (kN / kN·m)")
+        manual_on = st.checkbox("Bật lực đầu cột nhập tay", value=False)
+        manual_moments_knm = {}
+        if manual_on:
+            m_mode_label = st.radio(
+                "Chế độ gán lực",
+                ["Cộng thêm vào gió/dây", "Chỉ dùng lực nhập tay"],
+                horizontal=False,
+            )
+            m_mode = "add" if m_mode_label.startswith("Cộng") else "replace"
+            arm_tip_labels = [n.label for n in t_model.nodes if n.is_arm_tip]
+            target_opts = ["4 nút đỉnh cột (chia đều)"] + arm_tip_labels
+            m_target_label = st.selectbox("Vị trí đặt lực", target_opts, index=0)
+            m_target = "top_corners" if m_target_label.startswith("4 nút") else m_target_label
+
+            mf1, mf2, mf3 = st.columns(3)
+            m_fx = mf1.number_input("Fx (kN)", value=25.0, step=5.0, help="+X: vuông góc tuyến")
+            m_fy = mf2.number_input("Fy (kN)", value=0.0, step=5.0, help="+Y: dọc tuyến")
+            m_fz = mf3.number_input("Fz (kN)", value=-30.0, step=5.0, help="Âm: hướng xuống")
+            mm1, mm2, mm3 = st.columns(3)
+            m_mx = mm1.number_input("Mx (kN·m)", value=0.0, step=1.0)
+            m_my = mm2.number_input("My (kN·m)", value=0.0, step=1.0)
+            m_mz = mm3.number_input("Mz (kN·m)", value=0.0, step=1.0)
+
+            # Luôn dựng lại nền từ load_case để tránh cộng dồn khi rerun
+            apply_load_case(t_model, load_case)
+            _, manual_moments_knm = apply_manual_top_loads(
+                t_model,
+                fx_kn=m_fx,
+                fy_kn=m_fy,
+                fz_kn=m_fz,
+                mode=m_mode,
+                target=m_target,
+                mx_knm=m_mx,
+                my_knm=m_my,
+                mz_knm=m_mz,
+            )
+            solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+            st.caption(
+                f"Đã gán lên **{m_target_label}**: `Fx={m_fx:.1f}, Fy={m_fy:.1f}, Fz={m_fz:.1f} kN`"
+                + (f", `M=({m_mx:.1f}, {m_my:.1f}, {m_mz:.1f}) kN·m`" if (m_mx or m_my or m_mz) else "")
+            )
+            st.session_state.manual_load_was_on = True
+        elif st.session_state.get("manual_load_was_on", False):
+            # Khi tắt checkbox, khôi phục tải gió/dây ban đầu
+            apply_load_case(t_model, load_case)
+            solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+            st.session_state.manual_load_was_on = False
+
         # Giải lại theo đúng lựa chọn Ngàm/Khớp & Khung/Giàn
         if use_frame_3d:
             m_tu_map, base_m_map = solve_tower_frame_3d(
-                t_model, lib, support_type=support_type, bolt_grade=bolt_grade, curve=curve
+                t_model,
+                lib,
+                support_type=support_type,
+                bolt_grade=bolt_grade,
+                curve=curve,
+                nodal_moments_knm=manual_moments_knm if manual_moments_knm else None,
             )
             st.session_state.base_moments_knm = base_m_map
             st.session_state.member_moments_knm = m_tu_map
@@ -485,6 +548,114 @@ with tab_3d:
             show_member_ids=show_member_ids,
         )
         st.plotly_chart(fig_3d, use_container_width=True)
+
+        # --- HIỆU CHỈNH TIẾT DIỆN THANH CHÍNH THEO PHÂN ĐOẠN ---
+        with st.expander("🔧 Hiệu chỉnh tiết diện thanh chính (theo phân đoạn Đ1–Đn)", expanded=False):
+            leg_segs: dict[str, list] = {}
+            for m in t_model.members:
+                if m.member_type == "Thanh chính":
+                    leg_segs.setdefault(m.segment, []).append(m)
+
+            if not leg_segs:
+                st.info("Mô hình hiện tại chưa có thanh nào gắn loại 'Thanh chính'.")
+            else:
+                bulk_c1, bulk_c2 = st.columns([1.8, 1.0])
+                bulk_sec = bulk_c1.selectbox(
+                    "Áp dụng nhanh 1 tiết diện cho TẤT CẢ thanh chính",
+                    all_section_names,
+                    index=all_section_names.index("HL120x8") if "HL120x8" in all_section_names else 0,
+                    key="bulk_leg_sec",
+                )
+                if bulk_c2.button("⚡ Áp dụng tất cả thanh chính", use_container_width=True):
+                    for m_list in leg_segs.values():
+                        for m in m_list:
+                            m.section_name = bulk_sec
+                    solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                    if use_frame_3d:
+                        m_tu_map, base_m_map = solve_tower_frame_3d(
+                            t_model, lib, support_type=support_type, bolt_grade=bolt_grade, curve=curve,
+                            nodal_moments_knm=manual_moments_knm if manual_moments_knm else None,
+                        )
+                        st.session_state.base_moments_knm = base_m_map
+                        st.session_state.member_moments_knm = m_tu_map
+                    st.session_state.members_df = pd.DataFrame(
+                        [
+                            {
+                                "Nhóm": m.segment,
+                                "Thanh": str(m.id),
+                                "Loại thanh": m.member_type,
+                                "Tiết diện": m.section_name,
+                                "L (m)": round(m.length_m, 2),
+                                "μ": m.mu,
+                                "N_max (kN)": round(max(m.axial_kn, 0.0), 1),
+                                "N_min (kN)": round(min(m.axial_kn, 0.0), 1),
+                                "M_tư max (kN·m)": m.check.m_max_knm if m.check else 0.0,
+                                "M_tư min (kN·m)": m.check.m_min_knm if m.check else 0.0,
+                                "TH kéo": t_model.config.load_case.split(" ")[0],
+                                "TH nén": t_model.config.load_case.split(" ")[0],
+                            }
+                            for m in t_model.members
+                        ]
+                    )
+                    st.rerun()
+
+                ordered_segs = sorted(leg_segs.keys(), key=lambda s: int(s[1:]) if s[1:].isdigit() else 999)
+                leg_df = pd.DataFrame(
+                    [
+                        {
+                            "Đoạn": s,
+                            "Số thanh": len(leg_segs[s]),
+                            "Tiết diện hiện tại": leg_segs[s][0].section_name,
+                            "Chọn tiết diện mới": leg_segs[s][0].section_name,
+                        }
+                        for s in ordered_segs
+                    ]
+                )
+                edited_legs = st.data_editor(
+                    leg_df,
+                    hide_index=True,
+                    use_container_width=True,
+                    disabled=["Đoạn", "Số thanh", "Tiết diện hiện tại"],
+                    column_config={
+                        "Chọn tiết diện mới": st.column_config.SelectboxColumn(options=all_section_names),
+                    },
+                    key="leg_editor_table",
+                )
+                if st.button("✅ Áp dụng tiết diện thanh chính & Đồng bộ Báo cáo", type="primary", use_container_width=True):
+                    new_map = {str(r["Đoạn"]): str(r["Chọn tiết diện mới"]) for _, r in edited_legs.iterrows()}
+                    for seg, m_list in leg_segs.items():
+                        sec_new = new_map.get(seg)
+                        if sec_new and sec_new in lib:
+                            for m in m_list:
+                                m.section_name = sec_new
+                    solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                    if use_frame_3d:
+                        m_tu_map, base_m_map = solve_tower_frame_3d(
+                            t_model, lib, support_type=support_type, bolt_grade=bolt_grade, curve=curve,
+                            nodal_moments_knm=manual_moments_knm if manual_moments_knm else None,
+                        )
+                        st.session_state.base_moments_knm = base_m_map
+                        st.session_state.member_moments_knm = m_tu_map
+                    st.session_state.members_df = pd.DataFrame(
+                        [
+                            {
+                                "Nhóm": m.segment,
+                                "Thanh": str(m.id),
+                                "Loại thanh": m.member_type,
+                                "Tiết diện": m.section_name,
+                                "L (m)": round(m.length_m, 2),
+                                "μ": m.mu,
+                                "N_max (kN)": round(max(m.axial_kn, 0.0), 1),
+                                "N_min (kN)": round(min(m.axial_kn, 0.0), 1),
+                                "M_tư max (kN·m)": m.check.m_max_knm if m.check else 0.0,
+                                "M_tư min (kN·m)": m.check.m_min_knm if m.check else 0.0,
+                                "TH kéo": t_model.config.load_case.split(" ")[0],
+                                "TH nén": t_model.config.load_case.split(" ")[0],
+                            }
+                            for m in t_model.members
+                        ]
+                    )
+                    st.rerun()
 
     st.divider()
     b_left, b_right = st.columns([1.05, 1.25], gap="medium")
@@ -1069,7 +1240,50 @@ with tab_check:
 # TAB 2: THƯ VIỆN THÉP L & HL
 # ==========================================================
 with tab_lib:
-    st.subheader("Tra cứu thư viện tiết diện thép góc đều cạnh")
+    st.subheader("Tra cứu & Cập nhật thư viện tiết diện thép góc đều cạnh")
+
+    with st.expander("➕ Thêm / Sửa / Xóa tiết diện thép hình (lưu vĩnh viễn)", expanded=False):
+        lc1, lc2, lc3, lc4, lc5 = st.columns([0.85, 0.85, 0.85, 1.0, 1.45])
+        new_series = lc1.selectbox("Nhóm thép", ["L", "HL"], index=0, key="lib_new_series")
+        new_b = lc2.number_input("Bề rộng cánh b (mm)", min_value=20.0, max_value=400.0, value=130.0, step=5.0, key="lib_new_b")
+        new_t = lc3.number_input("Chiều dày t (mm)", min_value=2.0, max_value=50.0, value=10.0, step=1.0, key="lib_new_t")
+        grade_opts = l_grades if new_series == "L" else hl_grades
+        new_grade = lc4.selectbox("Mác thép", grade_opts, index=0, key="lib_new_grade")
+        new_note = lc5.text_input("Ghi chú", value="Tiết diện tùy chỉnh", key="lib_new_note")
+
+        if new_t >= new_b:
+            st.error("Chiều dày t phải nhỏ hơn bề rộng cánh b.")
+        else:
+            preview_sec = Section.from_angle(new_series, new_b, new_t, steel_grade=new_grade, note=new_note)
+            st.caption(
+                f"Xem trước **{preview_sec.name}** ({preview_sec.steel_grade}): "
+                f"`A = {preview_sec.area_cm2:.2f} cm²` | `KL = {preview_sec.weight_kg_m:.2f} kg/m` | "
+                f"`I_x = {preview_sec.ix_cm4:.2f} cm⁴` | `r_min = {preview_sec.rmin_cm:.2f} cm`"
+            )
+            ab1, ab2, ab3, ab4 = st.columns([1.2, 1.3, 0.9, 1.0])
+            if ab1.button("💾 Lưu / Cập nhật tiết diện", type="primary", use_container_width=True):
+                save_custom_section(preview_sec)
+                load_library.clear()
+                st.success(f"Đã lưu tiết diện **{preview_sec.name}** vào thư viện!")
+                st.rerun()
+
+            del_name = ab2.selectbox("Chọn tiết diện để xóa", all_section_names, key="lib_del_sec")
+            if ab3.button("🗑️ Xóa tiết diện", use_container_width=True):
+                used_in_3d = any(m.section_name == del_name for m in st.session_state.get("tower_model", generate_tower_model(TowerConfig())).members) if "tower_model" in st.session_state else False
+                if used_in_3d:
+                    st.warning(f"Không thể xóa **{del_name}** vì đang được dùng trên mô hình 3D. Hãy đổi tiết diện thanh trước.")
+                else:
+                    delete_custom_section(del_name)
+                    load_library.clear()
+                    st.success(f"Đã xóa **{del_name}** khỏi thư viện.")
+                    st.rerun()
+
+            if ab4.button("↩️ Khôi phục mặc định", use_container_width=True):
+                reset_custom_sections()
+                load_library.clear()
+                st.success("Đã khôi phục toàn bộ thư viện thép mặc định.")
+                st.rerun()
+
     f1, f2, f3 = st.columns([1, 1, 2])
     series_filter = f1.radio("Nhóm thép", ["Tất cả", "L (thép thường)", "HL (cường độ cao)"], horizontal=True)
     min_b = f2.number_input("Cánh tối thiểu b (mm)", min_value=0, max_value=250, value=0, step=5)
