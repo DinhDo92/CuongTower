@@ -464,3 +464,119 @@ def build_mode_shape_3d_figure(
         ),
     )
     return fig
+
+
+def build_group_preview_3d_figure(
+    model: TowerModel3D,
+    group_code: str,
+    member_ids: List[int],
+    governing_id: int,
+    section_name: str,
+    dark_mode: bool = True,
+) -> go.Figure:
+    """Vẽ mô hình 3D soi riêng 1 nhóm đồng dạng kế bên bảng (nền mờ + thanh nhóm sáng + thanh nguy hiểm màu cam)."""
+    bg_color = "#0b1220" if dark_mode else "#ffffff"
+    grid_color = "#1e293b" if dark_mode else "#cbd5e1"
+    font_color = "#e2e8f0" if dark_mode else "#1e293b"
+    id_set = set(member_ids)
+
+    bg_x, bg_y, bg_z = [], [], []
+    gx, gy, gz, gtxt = [], [], [], []
+    ox, oy, oz, otxt = [], [], [], []
+    lx, ly, lz, ltxt = [], [], [], []
+
+    for m in model.members:
+        ni, nj = model.nodes[m.node_i], model.nodes[m.node_j]
+        if m.id not in id_set:
+            bg_x.extend([ni.x, nj.x, None])
+            bg_y.extend([ni.y, nj.y, None])
+            bg_z.extend([ni.z, nj.z, None])
+            continue
+
+        tip = (
+            f"<b>Thanh #{m.id} ({group_code})</b><br>"
+            f"{m.member_type} | {m.section_name} | L={m.length_m:.2f}m<br>"
+            f"N = {m.axial_kn:+.1f} kN"
+            + (f" | HSUD={m.check.hsud:.3f}" if m.check else "")
+        )
+        lx.append(0.5 * (ni.x + nj.x))
+        ly.append(0.5 * (ni.y + nj.y))
+        lz.append(0.5 * (ni.z + nj.z))
+        ltxt.append(f"#{m.id}")
+
+        if m.id == governing_id:
+            ox.extend([ni.x, nj.x, None])
+            oy.extend([ni.y, nj.y, None])
+            oz.extend([ni.z, nj.z, None])
+            otxt.extend([tip, tip, ""])
+        else:
+            gx.extend([ni.x, nj.x, None])
+            gy.extend([ni.y, nj.y, None])
+            gz.extend([ni.z, nj.z, None])
+            gtxt.extend([tip, tip, ""])
+
+    fig = go.Figure()
+    if bg_x:
+        fig.add_trace(
+            go.Scatter3d(
+                x=bg_x, y=bg_y, z=bg_z, mode="lines",
+                line=dict(color="rgba(148,163,184,0.18)", width=1.2),
+                name="Thân cột nền",
+                hoverinfo="skip",
+            )
+        )
+    if gx:
+        fig.add_trace(
+            go.Scatter3d(
+                x=gx, y=gy, z=gz, mode="lines",
+                line=dict(color="#22d3ee", width=6.5),
+                name=f"Nhóm {group_code} ({len(member_ids)} thanh)",
+                text=gtxt,
+                hovertemplate="%{text}<extra></extra>",
+            )
+        )
+    if ox:
+        fig.add_trace(
+            go.Scatter3d(
+                x=ox, y=oy, z=oz, mode="lines",
+                line=dict(color="#f97316", width=8.0),
+                name=f"Thanh nguy hiểm #{governing_id}",
+                text=otxt,
+                hovertemplate="%{text}<extra></extra>",
+            )
+        )
+    if lx:
+        fig.add_trace(
+            go.Scatter3d(
+                x=lx, y=ly, z=lz, mode="text",
+                text=ltxt, textposition="middle center",
+                textfont=dict(color="#facc15" if dark_mode else "#0f172a", size=12),
+                name="Số hiệu thanh",
+                hoverinfo="skip",
+            )
+        )
+
+    fig.update_layout(
+        height=430,
+        margin=dict(l=0, r=0, t=36, b=0),
+        paper_bgcolor=bg_color,
+        font=dict(color=font_color),
+        title=dict(
+            text=f"Soi nhanh {group_code} — {len(member_ids)} thanh ({section_name})",
+            x=0.02, y=0.97, font=dict(size=12, color=font_color),
+        ),
+        legend=dict(
+            bgcolor="rgba(15,23,42,0.72)" if dark_mode else "rgba(255,255,255,0.85)",
+            bordercolor=grid_color, borderwidth=1, x=0.01, y=0.91,
+            font=dict(size=9.5, color=font_color),
+        ),
+        scene=dict(
+            aspectmode="data",
+            bgcolor=bg_color,
+            xaxis=dict(title="X (m)", gridcolor=grid_color, zerolinecolor=grid_color, showbackground=False),
+            yaxis=dict(title="Y (m)", gridcolor=grid_color, zerolinecolor=grid_color, showbackground=False),
+            zaxis=dict(title="Z (m)", gridcolor=grid_color, zerolinecolor=grid_color, showbackground=False),
+            camera=dict(eye=dict(x=2.1, y=-2.2, z=1.15)),
+        ),
+    )
+    return fig
