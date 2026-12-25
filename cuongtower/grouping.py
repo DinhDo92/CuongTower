@@ -87,9 +87,11 @@ def _segment_sort_key(seg: str) -> int:
 def build_symmetric_groups(
     model: TowerModel3D,
     tol_m: float = 0.03,
+    member_group_overrides: Dict[int, str] | None = None,
 ) -> Tuple[List[SymmetricGroup], Dict[int, str]]:
     """Gom nhóm toàn bộ thanh đồng dạng trên mô hình 3D.
 
+    - `member_group_overrides`: dict tùy chọn `{member_id: "[Mã nhóm]"}` khi kỹ sư tự sửa lại nhóm.
     Trả về:
     - danh sách `SymmetricGroup` đã đánh mã `[1]`, `[2]`, ...
     - dict ánh xạ `{member_id: "[1]"}` để gắn lên sơ đồ 3D / bảng kiểm tra / báo cáo.
@@ -120,11 +122,27 @@ def build_symmetric_groups(
         ),
     )
 
+    # Nếu có chỉnh sửa tay của kỹ sư, ánh xạ lại các thanh theo mã nhóm đích
+    raw_groups: Dict[str, List[Member3D]] = {}
+    order_codes: List[str] = []
+    for idx, (_, mems) in enumerate(sorted_items, start=1):
+        code = f"[{idx}]"
+        order_codes.append(code)
+        raw_groups[code] = []
+        for m in mems:
+            target_code = member_group_overrides.get(m.id, code) if member_group_overrides else code
+            if target_code not in raw_groups:
+                raw_groups[target_code] = []
+                order_codes.append(target_code)
+            raw_groups[target_code].append(m)
+
     groups: List[SymmetricGroup] = []
     member_to_group: Dict[int, str] = {}
 
-    for idx, (sig, mems) in enumerate(sorted_items, start=1):
-        code = f"[{idx}]"
+    for idx, code in enumerate(order_codes, start=1):
+        mems = raw_groups.get(code, [])
+        if not mems:
+            continue
         mems_sorted = sorted(mems, key=lambda x: x.id)
         ids = [m.id for m in mems_sorted]
         ids_str = "-".join(str(i) for i in ids)
@@ -161,13 +179,15 @@ def build_symmetric_groups(
         avg_len = sum(m.length_m for m in mems_sorted) / len(mems_sorted)
         sec_names = sorted(set(m.section_name for m in mems_sorted))
         sec_display = sec_names[0] if len(sec_names) == 1 else ", ".join(sec_names)
+        seg_label = mems_sorted[0].segment
+        type_label = mems_sorted[0].member_type
 
         groups.append(
             SymmetricGroup(
                 group_code=code,
                 group_no=idx,
-                segment=sig[0],
-                member_type=sig[1],
+                segment=seg_label,
+                member_type=type_label,
                 section_name=sec_display,
                 count=len(mems_sorted),
                 member_ids=ids,
