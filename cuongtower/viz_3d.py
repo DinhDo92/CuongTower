@@ -356,3 +356,76 @@ def build_force_profile_figure(model: TowerModel3D) -> go.Figure:
         margin=dict(l=10, r=20, t=40, b=35),
     )
     return fig
+
+
+def build_mode_shape_3d_figure(
+    model: TowerModel3D,
+    mode_shape: dict,
+    mode_no: int,
+    freq_hz: float,
+    period_s: float,
+    dominant_type: str,
+    scale_m: float = 2.0,
+    dark_mode: bool = True,
+) -> go.Figure:
+    """Vẽ dạng dao động riêng 3D (Mode i) so với sơ đồ gốc chưa biến dạng."""
+    bg_color = "#0b1220" if dark_mode else "#ffffff"
+    grid_color = "#1e293b" if dark_mode else "#cbd5e1"
+    font_color = "#e2e8f0" if dark_mode else "#1e293b"
+
+    ux_map = {nid: v for nid, v in mode_shape.items()}
+    ox, oy, oz = [], [], []
+    dx, dy, dz = [], [], []
+    for m in model.members:
+        ni, nj = model.nodes[m.node_i], model.nodes[m.node_j]
+        ox.extend([ni.x, nj.x, None])
+        oy.extend([ni.y, nj.y, None])
+        oz.extend([ni.z, nj.z, None])
+
+        di = ux_map.get(m.node_i, (0.0, 0.0, 0.0))
+        dj = ux_map.get(m.node_j, (0.0, 0.0, 0.0))
+        dx.extend([ni.x + di[0] * scale_m, nj.x + dj[0] * scale_m, None])
+        dy.extend([ni.y + di[1] * scale_m, nj.y + dj[1] * scale_m, None])
+        dz.extend([ni.z + di[2] * scale_m, nj.z + dj[2] * scale_m, None])
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter3d(
+            x=ox, y=oy, z=oz, mode="lines",
+            line=dict(color="#64748b" if dark_mode else "#94a3b8", width=1.5, dash="dot"),
+            name="Sơ đồ gốc",
+            hoverinfo="skip",
+        )
+    )
+    fig.add_trace(
+        go.Scatter3d(
+            x=dx, y=dy, z=dz, mode="lines",
+            line=dict(color="#38bdf8" if dark_mode else "#0284c7", width=3.5),
+            name=f"Mode {mode_no} ({dominant_type})",
+            hoverinfo="skip",
+        )
+    )
+    fig.update_layout(
+        height=560,
+        margin=dict(l=0, r=0, t=40, b=0),
+        paper_bgcolor=bg_color,
+        font=dict(color=font_color),
+        title=dict(
+            text=f"Dạng dao động Mode {mode_no}: f={freq_hz:.3f} Hz | T={period_s:.4f} s — {dominant_type}",
+            x=0.02, y=0.97, font=dict(size=13, color=font_color),
+        ),
+        legend=dict(
+            bgcolor="rgba(15,23,42,0.72)" if dark_mode else "rgba(255,255,255,0.85)",
+            bordercolor=grid_color, borderwidth=1, x=0.01, y=0.92,
+            font=dict(size=10, color=font_color),
+        ),
+        scene=dict(
+            aspectmode="data",
+            bgcolor=bg_color,
+            xaxis=dict(title="X (m)", gridcolor=grid_color, zerolinecolor=grid_color, showbackground=False),
+            yaxis=dict(title="Y (m)", gridcolor=grid_color, zerolinecolor=grid_color, showbackground=False),
+            zaxis=dict(title="Z (m)", gridcolor=grid_color, zerolinecolor=grid_color, showbackground=False),
+            camera=dict(eye=dict(x=2.35, y=-2.45, z=1.15)),
+        ),
+    )
+    return fig
