@@ -19,6 +19,9 @@ def build_tower_3d_figure(
     dark_mode: bool = True,
     color_mode: str = "HSUD",
     show_member_ids: bool = False,
+    member_group_map: dict | None = None,
+    label_mode: str = "id",
+    highlight_group: str = "Tất cả",
 ) -> go.Figure:
     """Vẽ sơ đồ tính 3D cột thép giàn không gian tô màu theo HSUD hoặc ứng suất kéo/nén (MPa)."""
     fig = go.Figure()
@@ -52,12 +55,17 @@ def build_tower_3d_figure(
 
     def_x, def_y, def_z = [], [], []
     id_x, id_y, id_z, id_text, id_hover = [], [], [], [], []
+    grp_x, grp_y, grp_z, grp_text = [], [], [], []
 
     for m in model.members:
         xi, yi, zi = get_coord(m.node_i)
         xj, yj, zj = get_coord(m.node_j)
+        g_code = member_group_map.get(m.id, "") if member_group_map else ""
 
-        if highlight_segment != "Tất cả" and m.segment != highlight_segment:
+        in_seg = highlight_segment == "Tất cả" or m.segment == highlight_segment
+        in_grp = highlight_group == "Tất cả" or g_code == highlight_group
+
+        if not in_seg or (highlight_group != "Tất cả" and not in_grp):
             dim_x.extend([xi, xj, None])
             dim_y.extend([yi, yj, None])
             dim_z.extend([zi, zj, None])
@@ -98,26 +106,38 @@ def build_tower_3d_figure(
             else:
                 key = "<60% (Đạt tốt)"
 
+        grp_line = f"Nhóm đồng dạng: <b>{g_code}</b> | " if g_code else ""
         tip_text = (
             f"<b>Thanh #{m.id} ({m.segment})</b><br>"
-            f"Loại: {m.member_type} | {m.section_name}<br>"
+            f"{grp_line}Loại: {m.member_type} | {m.section_name}<br>"
             f"L = {m.length_m:.2f} m | N = {m.axial_kn:+.1f} kN | M_tư = {m_tu_knm:.3f} kN·m ({m_tu_kgcm:.0f} kg·cm)<br>"
             f"σ_max = {smax:.1f} MPa ({smax_kg:.0f} kgf/cm²)<br>"
             f"σ_min = {smin:.1f} MPa ({smin_kg:.0f} kgf/cm²)<br>"
             f"f = {f_mpa:.1f} MPa | λ = {lam_tt:.1f}/{lam_lim:.0f} | φ = {phi_v:.3f}<br>"
             f"HSUD = {hsud:.3f} ({status})"
         )
-        b = buckets[key]
-        b[1].extend([xi, xj, None])
-        b[2].extend([yi, yj, None])
-        b[3].extend([zi, zj, None])
-        b[4].extend([tip_text, tip_text, ""])
+        if highlight_group != "Tất cả" and g_code == highlight_group:
+            grp_x.extend([xi, xj, None])
+            grp_y.extend([yi, yj, None])
+            grp_z.extend([zi, zj, None])
+            grp_text.extend([tip_text, tip_text, ""])
+        else:
+            b = buckets[key]
+            b[1].extend([xi, xj, None])
+            b[2].extend([yi, yj, None])
+            b[3].extend([zi, zj, None])
+            b[4].extend([tip_text, tip_text, ""])
 
         if show_member_ids:
             id_x.append(0.5 * (xi + xj))
             id_y.append(0.5 * (yi + yj))
             id_z.append(0.5 * (zi + zj))
-            id_text.append(str(m.id))
+            if label_mode == "group" and g_code:
+                id_text.append(g_code)
+            elif label_mode == "both" and g_code:
+                id_text.append(f"{m.id}{g_code}")
+            else:
+                id_text.append(str(m.id))
             id_hover.append(tip_text)
 
         if show_deformed:
@@ -172,7 +192,22 @@ def build_tower_3d_figure(
             )
         )
 
-    # Nhãn số hiệu từng thanh tại trung điểm (giống sơ đồ thanh D242-70new)
+    # Nhóm đồng dạng đang được soi nổi bật
+    if grp_x:
+        fig.add_trace(
+            go.Scatter3d(
+                x=grp_x,
+                y=grp_y,
+                z=grp_z,
+                mode="lines",
+                line=dict(color="#22d3ee", width=7.0),
+                name=f"Nhóm {highlight_group}",
+                text=grp_text,
+                hovertemplate="%{text}<extra></extra>",
+            )
+        )
+
+    # Nhãn số hiệu từng thanh / mã nhóm tại trung điểm (giống sơ đồ thanh D242-70new)
     if show_member_ids and id_x:
         fig.add_trace(
             go.Scatter3d(
