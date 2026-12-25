@@ -150,6 +150,14 @@ class SectionLibrary:
     def add(self, section: Section) -> None:
         self._items[section.name.upper()] = section
 
+    def remove(self, name: str) -> bool:
+        """Xóa 1 tiết diện khỏi thư viện. Trả về True nếu đã xóa."""
+        key = name.strip().upper()
+        if key in self._items:
+            del self._items[key]
+            return True
+        return False
+
     def get(self, name: str) -> Section:
         key = name.strip().upper()
         if key not in self._items:
@@ -351,3 +359,65 @@ def build_default_library(
     for b, t, note in DEFAULT_HL_SIZES:
         sections.append(Section.from_angle("HL", b, t, steel_grade=hl_grade, note=note))
     return SectionLibrary(sections)
+
+
+CUSTOM_CATALOG_PATH = Path(__file__).parent / "data" / "custom_sections.json"
+
+
+def _read_custom_overrides(path: Path = CUSTOM_CATALOG_PATH) -> Dict[str, object]:
+    if not path.exists():
+        return {"upsert": [], "deleted": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {
+            "upsert": list(data.get("upsert", [])),
+            "deleted": [str(x).strip().upper() for x in data.get("deleted", [])],
+        }
+    except Exception:
+        return {"upsert": [], "deleted": []}
+
+
+def _write_custom_overrides(data: Dict[str, object], path: Path = CUSTOM_CATALOG_PATH) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
+def save_custom_section(section: Section, path: Path = CUSTOM_CATALOG_PATH) -> Path:
+    """Lưu hoặc cập nhật 1 tiết diện tùy chỉnh vào file JSON bền vững."""
+    data = _read_custom_overrides(path)
+    key = section.name.upper()
+    upsert = [item for item in data["upsert"] if str(item.get("name", "")).upper() != key]
+    upsert.append(section.to_dict())
+    deleted = [d for d in data["deleted"] if d != key]
+    return _write_custom_overrides({"upsert": upsert, "deleted": deleted}, path)
+
+
+def delete_custom_section(name: str, path: Path = CUSTOM_CATALOG_PATH) -> Path:
+    """Đánh dấu xóa 1 tiết diện khỏi thư viện (cả mặc định lẫn tùy chỉnh)."""
+    data = _read_custom_overrides(path)
+    key = name.strip().upper()
+    upsert = [item for item in data["upsert"] if str(item.get("name", "")).upper() != key]
+    deleted = sorted(set(data["deleted"] + [key]))
+    return _write_custom_overrides({"upsert": upsert, "deleted": deleted}, path)
+
+
+def reset_custom_sections(path: Path = CUSTOM_CATALOG_PATH) -> None:
+    """Xóa toàn bộ tùy chỉnh để khôi phục thư viện thép mặc định."""
+    if path.exists():
+        path.unlink()
+
+
+def build_library_with_custom(
+    l_grade: str = "SS400",
+    hl_grade: str = "Q345B",
+    path: Path = CUSTOM_CATALOG_PATH,
+) -> SectionLibrary:
+    """Khởi tạo thư viện mặc định và áp dụng các tiết diện do người dùng thêm/sửa/xóa."""
+    lib = build_default_library(l_grade=l_grade, hl_grade=hl_grade)
+    data = _read_custom_overrides(path)
+    for del_name in data["deleted"]:
+        lib.remove(del_name)
+    for item in data["upsert"]:
+        lib.add(Section(**item))
+    return lib
