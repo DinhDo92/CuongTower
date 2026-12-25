@@ -205,14 +205,24 @@ k3.metric("Không đạt", f"{failed_m}", delta_color="inverse")
 k4.metric("HSUD lớn nhất", f"{max_hsud:.3f}")
 k5.metric("Tổng khối lượng", f"{total_kg:.1f} kg")
 
-tab_3d, tab_modal, tab_loads, tab_check, tab_lib, tab_report = st.tabs(
+st.caption(
+    "**Quy trình thiết kế chuẩn (6 bước):** "
+    "**①** Thư viện thép L & HL  →  "
+    "**②** Sơ đồ 3D & Gom nhóm  →  "
+    "**③** Gán tải & Tổ hợp (CB)  →  "
+    "**④** Dao động riêng (Mode 1–10)  →  "
+    "**⑤** Kiểm tra & Chọn tiết diện  →  "
+    "**⑥** Xuất Báo cáo & BOQ"
+)
+
+tab_lib, tab_3d, tab_loads, tab_modal, tab_check, tab_report = st.tabs(
     [
-        "🏗️ Sơ đồ 3D & Phân tích FEM",
-        "📊 Dao động riêng (Mode 1–10)",
-        "⚡ Gán tải & Tổ hợp (CB)",
-        "🧮 Kiểm tra & Chọn tiết diện",
-        "📚 Thư viện thép L & HL",
-        "📄 Xuất Báo cáo",
+        "① 📚 Thư viện thép L & HL",
+        "② 🏗️ Sơ đồ 3D & FEM",
+        "③ ⚡ Gán tải & Tổ hợp (CB)",
+        "④ 📊 Dao động riêng (Mode 1–10)",
+        "⑤ 🧮 Kiểm tra & Chọn tiết diện",
+        "⑥ 📄 Xuất Báo cáo & BOQ",
     ]
 )
 
