@@ -233,208 +233,196 @@ with tab_3d:
     c3d_ctrl, c3d_view = st.columns([1.05, 2.55], gap="medium")
 
     with c3d_ctrl:
-        st.markdown("#### 🧱 Nguồn sơ đồ 3D")
-        input_mode = st.radio(
-            "Chọn cách tạo sơ đồ",
-            ["📐 Mẫu dựng sẵn", "📁 Nhập CAD (.DXF)", "🖼️ Từ ảnh chụp"],
-            horizontal=False,
-        )
-        load_case = st.selectbox("Hướng gió / Tổ hợp tải", LOAD_CASES, index=0)
+        with st.expander("2.1 🧱 Nguồn sơ đồ 3D", expanded=True):
+            input_mode = st.radio(
+                "Chọn cách tạo sơ đồ",
+                ["📐 Mẫu dựng sẵn", "📁 Nhập CAD (.DXF)", "🖼️ Từ ảnh chụp"],
+                horizontal=False,
+            )
+            # Đọc trước load_case từ session để dựng mô hình; widget chọn nằm gọn ở mục 2.2
+            load_case = st.session_state.get("lc_3d_select", LOAD_CASES[0])
 
-        t_model = None
-        if input_mode == "📐 Mẫu dựng sẵn":
-            preset_options = ["110kV - Theo bản vẽ CAD (26m)"] + list(TOWER_PRESETS.keys())
-            preset_name = st.selectbox("Mẫu cột đường dây", preset_options, index=0)
-            is_cad26 = preset_name == "110kV - Theo bản vẽ CAD (26m)"
-            base_cfg = TOWER_PRESETS["110kV - 1 mạch"] if is_cad26 else TOWER_PRESETS[preset_name]
+            t_model = None
+            if input_mode == "📐 Mẫu dựng sẵn":
+                preset_options = ["110kV - Theo bản vẽ CAD (26m)"] + list(TOWER_PRESETS.keys())
+                preset_name = st.selectbox("Mẫu cột đường dây", preset_options, index=0)
+                is_cad26 = preset_name == "110kV - Theo bản vẽ CAD (26m)"
+                base_cfg = TOWER_PRESETS["110kV - 1 mạch"] if is_cad26 else TOWER_PRESETS[preset_name]
 
-            if is_cad26:
-                st.caption("Khớp bản vẽ CAD: **H=26m** (11+8+4+3m), chân **2.8m**, cổ/đỉnh **1.0m**, xà **1-1 / 2-2 / 3-3** dài **2.5m**.")
-                w0_kpa = st.number_input("Gió W0 (kPa)", 0.4, 2.0, 0.85, step=0.05)
-                cfg_key = ("CAD26_v3", w0_kpa, load_case, bolt_grade, curve, default_l_grade, default_hl_grade)
-                if st.session_state.get("tower_cfg_key") != cfg_key:
-                    t_model = build_cad_26m_tower_model(w0_kpa=w0_kpa, load_case=load_case, bolt_grade=bolt_grade, curve=curve)
-                    apply_load_case(t_model, load_case)
-                    solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
-                    st.session_state.tower_model = t_model
-                    st.session_state.tower_cfg_key = cfg_key
-                else:
-                    t_model = st.session_state.tower_model
-            else:
-                col_h, col_n = st.columns(2)
-                h_total = col_h.number_input("Chiều cao H (m)", 18.0, 90.0, float(base_cfg.total_height_m), step=2.0)
-                n_panels = int(col_n.number_input("Số đốt cột", 6, 18, int(base_cfg.n_panels), step=1))
-
-                col_bd, col_bc = st.columns(2)
-                b_base = col_bd.number_input("Rộng chân (m)", 2.5, 16.0, float(base_cfg.base_width_m), step=0.2)
-                b_waist = col_bc.number_input("Rộng eo (m)", 1.2, 6.0, float(base_cfg.waist_width_m), step=0.2)
-
-                col_arm, col_w0 = st.columns(2)
-                arm_len = col_arm.number_input("Vươn xà pha (m)", 1.5, 10.0, float(base_cfg.phase_arm_m), step=0.2)
-                w0_kpa = col_w0.number_input("Gió W0 (kPa)", 0.4, 2.0, float(base_cfg.w0_kpa), step=0.05)
-
-                cfg_key = (preset_name, h_total, n_panels, b_base, b_waist, arm_len, w0_kpa, load_case, bolt_grade, curve, default_l_grade, default_hl_grade)
-                if st.session_state.get("tower_cfg_key") != cfg_key:
-                    cfg = TowerConfig(
-                        preset_name=preset_name,
-                        voltage_kv=base_cfg.voltage_kv,
-                        circuits=base_cfg.circuits,
-                        total_height_m=h_total,
-                        base_width_m=b_base,
-                        waist_width_m=b_waist,
-                        top_width_m=base_cfg.top_width_m,
-                        n_panels=n_panels,
-                        gw_arm_m=base_cfg.gw_arm_m,
-                        phase_arm_m=arm_len,
-                        w0_kpa=w0_kpa,
-                        wire_vert_gw_kn=base_cfg.wire_vert_gw_kn,
-                        wire_vert_phase_kn=base_cfg.wire_vert_phase_kn,
-                        wire_wind_gw_kn=base_cfg.wire_wind_gw_kn,
-                        wire_wind_phase_kn=base_cfg.wire_wind_phase_kn,
-                        wire_long_broken_kn=base_cfg.wire_long_broken_kn,
-                        load_case=load_case,
-                        bolt_grade=bolt_grade,
-                        curve=curve,
-                    )
-                    t_model = generate_tower_model(cfg)
-                    apply_load_case(t_model, load_case)
-                    solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
-                    st.session_state.tower_model = t_model
-                    st.session_state.tower_cfg_key = cfg_key
-                else:
-                    t_model = st.session_state.tower_model
-
-        elif input_mode == "📁 Nhập CAD (.DXF)":
-            dxf_file = st.file_uploader("Tải file AutoCAD .DXF (từ DWG chọn Save As → DXF)", type=["dxf"])
-            col_tol, col_w0 = st.columns(2)
-            merge_tol = col_tol.number_input("Dung sai gộp nút (m)", 0.005, 0.2, 0.03, step=0.01)
-            w0_dxf = col_w0.number_input("Gió W0 (kPa)", 0.4, 2.0, 0.85, step=0.05, key="w0_dxf")
-            if dxf_file is not None:
-                dxf_bytes = dxf_file.getvalue()
-                dxf_key = ("DXF", dxf_file.name, len(dxf_bytes), merge_tol, w0_dxf, load_case, bolt_grade, curve)
-                if st.session_state.get("tower_cfg_key") != dxf_key:
-                    try:
-                        t_model, info = import_tower_from_dxf_bytes(
-                            dxf_bytes, auto_scale=True, merge_tol_m=merge_tol, load_case=load_case, w0_kpa=w0_dxf
-                        )
+                if is_cad26:
+                    st.caption("Khớp CAD: **H=26m** (11+8+4+3m), chân **2.8m**, cổ **1.0m**, xà **2.5m**.")
+                    w0_kpa = st.number_input("Gió W0 (kPa)", 0.4, 2.0, 0.85, step=0.05)
+                    cfg_key = ("CAD26_v3", w0_kpa, load_case, bolt_grade, curve, default_l_grade, default_hl_grade)
+                    if st.session_state.get("tower_cfg_key") != cfg_key:
+                        t_model = build_cad_26m_tower_model(w0_kpa=w0_kpa, load_case=load_case, bolt_grade=bolt_grade, curve=curve)
                         apply_load_case(t_model, load_case)
                         solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
                         st.session_state.tower_model = t_model
-                        st.session_state.tower_cfg_key = dxf_key
-                        st.session_state.dxf_info = info
-                    except Exception as exc:
-                        st.error(f"Lỗi đọc DXF: {exc}")
-                t_model = st.session_state.get("tower_model")
-                if "dxf_info" in st.session_state:
-                    inf = st.session_state.dxf_info
-                    st.success(f"Đã đọc **{inf['raw_lines']}** đoạn → **{inf['nodes']}** nút, **{inf['members']}** thanh, **{inf['supports']}** móng (H={inf['height_m']}m)")
-            else:
-                st.info("Chưa chọn file `.DXF`. Đang hiển thị mô hình gần nhất.")
+                        st.session_state.tower_cfg_key = cfg_key
+                    else:
+                        t_model = st.session_state.tower_model
+                else:
+                    col_h, col_n = st.columns(2)
+                    h_total = col_h.number_input("Chiều cao H (m)", 18.0, 90.0, float(base_cfg.total_height_m), step=2.0)
+                    n_panels = int(col_n.number_input("Số đốt cột", 6, 18, int(base_cfg.n_panels), step=1))
+
+                    col_bd, col_bc = st.columns(2)
+                    b_base = col_bd.number_input("Rộng chân (m)", 2.5, 16.0, float(base_cfg.base_width_m), step=0.2)
+                    b_waist = col_bc.number_input("Rộng eo (m)", 1.2, 6.0, float(base_cfg.waist_width_m), step=0.2)
+
+                    col_arm, col_w0 = st.columns(2)
+                    arm_len = col_arm.number_input("Vươn xà pha (m)", 1.5, 10.0, float(base_cfg.phase_arm_m), step=0.2)
+                    w0_kpa = col_w0.number_input("Gió W0 (kPa)", 0.4, 2.0, float(base_cfg.w0_kpa), step=0.05)
+
+                    cfg_key = (preset_name, h_total, n_panels, b_base, b_waist, arm_len, w0_kpa, load_case, bolt_grade, curve, default_l_grade, default_hl_grade)
+                    if st.session_state.get("tower_cfg_key") != cfg_key:
+                        cfg = TowerConfig(
+                            preset_name=preset_name,
+                            voltage_kv=base_cfg.voltage_kv,
+                            circuits=base_cfg.circuits,
+                            total_height_m=h_total,
+                            base_width_m=b_base,
+                            waist_width_m=b_waist,
+                            top_width_m=base_cfg.top_width_m,
+                            n_panels=n_panels,
+                            gw_arm_m=base_cfg.gw_arm_m,
+                            phase_arm_m=arm_len,
+                            w0_kpa=w0_kpa,
+                            wire_vert_gw_kn=base_cfg.wire_vert_gw_kn,
+                            wire_vert_phase_kn=base_cfg.wire_vert_phase_kn,
+                            wire_wind_gw_kn=base_cfg.wire_wind_gw_kn,
+                            wire_wind_phase_kn=base_cfg.wire_wind_phase_kn,
+                            wire_long_broken_kn=base_cfg.wire_long_broken_kn,
+                            load_case=load_case,
+                            bolt_grade=bolt_grade,
+                            curve=curve,
+                        )
+                        t_model = generate_tower_model(cfg)
+                        apply_load_case(t_model, load_case)
+                        solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                        st.session_state.tower_model = t_model
+                        st.session_state.tower_cfg_key = cfg_key
+                    else:
+                        t_model = st.session_state.tower_model
+
+            elif input_mode == "📁 Nhập CAD (.DXF)":
+                dxf_file = st.file_uploader("Tải file AutoCAD .DXF (Save As → DXF)", type=["dxf"])
+                col_tol, col_w0 = st.columns(2)
+                merge_tol = col_tol.number_input("Dung sai gộp nút (m)", 0.005, 0.2, 0.03, step=0.01)
+                w0_dxf = col_w0.number_input("Gió W0 (kPa)", 0.4, 2.0, 0.85, step=0.05, key="w0_dxf")
+                if dxf_file is not None:
+                    dxf_bytes = dxf_file.getvalue()
+                    dxf_key = ("DXF", dxf_file.name, len(dxf_bytes), merge_tol, w0_dxf, load_case, bolt_grade, curve)
+                    if st.session_state.get("tower_cfg_key") != dxf_key:
+                        try:
+                            t_model, info = import_tower_from_dxf_bytes(
+                                dxf_bytes, auto_scale=True, merge_tol_m=merge_tol, load_case=load_case, w0_kpa=w0_dxf
+                            )
+                            apply_load_case(t_model, load_case)
+                            solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                            st.session_state.tower_model = t_model
+                            st.session_state.tower_cfg_key = dxf_key
+                            st.session_state.dxf_info = info
+                        except Exception as exc:
+                            st.error(f"Lỗi đọc DXF: {exc}")
+                    t_model = st.session_state.get("tower_model")
+                    if "dxf_info" in st.session_state:
+                        inf = st.session_state.dxf_info
+                        st.success(f"Đọc **{inf['raw_lines']}** đoạn → **{inf['nodes']}** nút, **{inf['members']}** thanh (H={inf['height_m']}m)")
+                else:
+                    st.info("Chưa chọn `.DXF`. Đang hiển thị mô hình gần nhất.")
+                    t_model = st.session_state.get("tower_model") or build_cad_26m_tower_model()
+                    if not t_model.displacements_mm:
+                        apply_load_case(t_model, load_case)
+                        solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                        st.session_state.tower_model = t_model
+
+            else:  # 🖼️ Từ ảnh chụp
+                img_file = st.file_uploader("Tải ảnh bản vẽ (.PNG, .JPG)", type=["png", "jpg", "jpeg"])
+                if img_file is not None:
+                    st.image(img_file, caption="Ảnh bản vẽ đối chiếu", use_container_width=True)
+                c_ih, c_ib = st.columns(2)
+                ih = c_ih.number_input("Tổng cao H (m)", 10.0, 90.0, 26.0, step=1.0, key="img_h")
+                ib = c_ib.number_input("Rộng chân B (m)", 1.5, 16.0, 2.8, step=0.2, key="img_b")
+                c_iw, c_ia = st.columns(2)
+                iw = c_iw.number_input("Rộng eo/cổ (m)", 0.8, 6.0, 1.0, step=0.1, key="img_w")
+                ia = c_ia.number_input("Vươn xà (m)", 1.0, 10.0, 2.5, step=0.2, key="img_a")
+                w0_img = st.number_input("Gió W0 (kPa)", 0.4, 2.0, 0.85, step=0.05, key="w0_img")
+                if st.button("🏗️ Dựng sơ đồ 3D từ thông số ảnh", use_container_width=True):
+                    if abs(ih - 26.0) < 0.5 and abs(ib - 2.8) < 0.2 and abs(iw - 1.0) < 0.2:
+                        t_model = build_cad_26m_tower_model(w0_kpa=w0_img, load_case=load_case, bolt_grade=bolt_grade, curve=curve)
+                    else:
+                        cfg = TowerConfig(
+                            preset_name=f"Từ ảnh (H={ih:.0f}m)",
+                            voltage_kv=110,
+                            circuits=1,
+                            total_height_m=ih,
+                            base_width_m=ib,
+                            waist_width_m=iw,
+                            top_width_m=iw,
+                            n_panels=10,
+                            gw_arm_m=ia,
+                            phase_arm_m=ia,
+                            w0_kpa=w0_img,
+                            load_case=load_case,
+                            bolt_grade=bolt_grade,
+                            curve=curve,
+                        )
+                        t_model = generate_tower_model(cfg)
+                    apply_load_case(t_model, load_case)
+                    solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                    st.session_state.tower_model = t_model
+                    st.session_state.tower_cfg_key = ("IMG", ih, ib, iw, ia, w0_img, load_case)
                 t_model = st.session_state.get("tower_model") or build_cad_26m_tower_model()
                 if not t_model.displacements_mm:
                     apply_load_case(t_model, load_case)
                     solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
                     st.session_state.tower_model = t_model
 
-        else:  # 🖼️ Từ ảnh chụp
-            img_file = st.file_uploader("Tải ảnh bản vẽ / cột thép (.PNG, .JPG)", type=["png", "jpg", "jpeg"])
-            if img_file is not None:
-                st.image(img_file, caption="Ảnh bản vẽ đối chiếu", use_container_width=True)
-            st.caption("Nhập kích thước chuẩn từ ảnh để dựng mô hình 3D chính xác:")
-            c_ih, c_ib = st.columns(2)
-            ih = c_ih.number_input("Tổng cao H (m)", 10.0, 90.0, 26.0, step=1.0, key="img_h")
-            ib = c_ib.number_input("Rộng chân B (m)", 1.5, 16.0, 2.8, step=0.2, key="img_b")
-            c_iw, c_ia = st.columns(2)
-            iw = c_iw.number_input("Rộng eo/cổ (m)", 0.8, 6.0, 1.0, step=0.1, key="img_w")
-            ia = c_ia.number_input("Vươn xà (m)", 1.0, 10.0, 2.5, step=0.2, key="img_a")
-            w0_img = st.number_input("Gió W0 (kPa)", 0.4, 2.0, 0.85, step=0.05, key="w0_img")
-            if st.button("🏗️ Dựng sơ đồ 3D từ thông số ảnh", use_container_width=True):
-                if abs(ih - 26.0) < 0.5 and abs(ib - 2.8) < 0.2 and abs(iw - 1.0) < 0.2:
-                    t_model = build_cad_26m_tower_model(w0_kpa=w0_img, load_case=load_case, bolt_grade=bolt_grade, curve=curve)
-                else:
-                    cfg = TowerConfig(
-                        preset_name=f"Từ ảnh (H={ih:.0f}m)",
-                        voltage_kv=110,
-                        circuits=1,
-                        total_height_m=ih,
-                        base_width_m=ib,
-                        waist_width_m=iw,
-                        top_width_m=iw,
-                        n_panels=10,
-                        gw_arm_m=ia,
-                        phase_arm_m=ia,
-                        w0_kpa=w0_img,
-                        load_case=load_case,
-                        bolt_grade=bolt_grade,
-                        curve=curve,
-                    )
-                    t_model = generate_tower_model(cfg)
+        with st.expander("2.2 ⚓ Gối tựa, Mô hình & Tải nhanh", expanded=True):
+            load_case = st.selectbox("Hướng gió / Tổ hợp tải", LOAD_CASES, index=0, key="lc_3d_select")
+            sup_choice = st.radio("Liên kết chân cột", ["Ngàm (Fixed)", "Khớp (Pinned)"], horizontal=True)
+            model_choice = st.radio("Mô hình phân tích", ["Khung 3D (6 DOF — có M_tư)", "Giàn 3D (3 DOF)"], horizontal=False)
+            support_type = "fixed" if sup_choice.startswith("Ngàm") else "pinned"
+            use_frame_3d = model_choice.startswith("Khung")
+
+            manual_on = st.checkbox("✋ Nhập tay lực đầu cột (kN / kN·m)", value=False)
+            manual_moments_knm = {}
+            if manual_on:
+                m_mode_label = st.radio(
+                    "Chế độ gán lực",
+                    ["Cộng thêm vào gió/dây", "Chỉ dùng lực nhập tay"],
+                    horizontal=True,
+                )
+                m_mode = "add" if m_mode_label.startswith("Cộng") else "replace"
+                arm_tip_labels = [n.label for n in t_model.nodes if n.is_arm_tip]
+                target_opts = ["4 nút đỉnh cột (chia đều)"] + arm_tip_labels
+                m_target_label = st.selectbox("Vị trí đặt lực", target_opts, index=0)
+                m_target = "top_corners" if m_target_label.startswith("4 nút") else m_target_label
+
+                mf1, mf2, mf3 = st.columns(3)
+                m_fx = mf1.number_input("Fx (kN)", value=25.0, step=5.0, help="+X: vuông góc tuyến")
+                m_fy = mf2.number_input("Fy (kN)", value=0.0, step=5.0, help="+Y: dọc tuyến")
+                m_fz = mf3.number_input("Fz (kN)", value=-30.0, step=5.0, help="Âm: hướng xuống")
+                mm1, mm2, mm3 = st.columns(3)
+                m_mx = mm1.number_input("Mx (kN·m)", value=0.0, step=1.0)
+                m_my = mm2.number_input("My (kN·m)", value=0.0, step=1.0)
+                m_mz = mm3.number_input("Mz (kN·m)", value=0.0, step=1.0)
+
+                apply_load_case(t_model, load_case)
+                _, manual_moments_knm = apply_manual_top_loads(
+                    t_model,
+                    fx_kn=m_fx, fy_kn=m_fy, fz_kn=m_fz,
+                    mode=m_mode, target=m_target,
+                    mx_knm=m_mx, my_knm=m_my, mz_knm=m_mz,
+                )
+                solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                st.caption(f"Gán lên **{m_target_label}**: `F=({m_fx:.1f}, {m_fy:.1f}, {m_fz:.1f}) kN`")
+                st.session_state.manual_load_was_on = True
+            elif st.session_state.get("manual_load_was_on", False):
                 apply_load_case(t_model, load_case)
                 solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
-                st.session_state.tower_model = t_model
-                st.session_state.tower_cfg_key = ("IMG", ih, ib, iw, ia, w0_img, load_case)
-            t_model = st.session_state.get("tower_model") or build_cad_26m_tower_model()
-            if not t_model.displacements_mm:
-                apply_load_case(t_model, load_case)
-                solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
-                st.session_state.tower_model = t_model
-
-        st.divider()
-        st.markdown("#### 👁️ Hiển thị CAD 3D & Gối tựa")
-        sup_choice = st.radio("Liên kết chân cột", ["Ngàm (Fixed)", "Khớp (Pinned)"], horizontal=True)
-        model_choice = st.radio("Mô hình phân tích", ["Khung 3D (6 DOF — có M_tư)", "Giàn 3D (3 DOF)"], horizontal=False)
-        support_type = "fixed" if sup_choice.startswith("Ngàm") else "pinned"
-        use_frame_3d = model_choice.startswith("Khung")
-
-        st.divider()
-        st.markdown("#### ✋ Nhập tay lực đầu cột (kN / kN·m)")
-        manual_on = st.checkbox("Bật lực đầu cột nhập tay", value=False)
-        manual_moments_knm = {}
-        if manual_on:
-            m_mode_label = st.radio(
-                "Chế độ gán lực",
-                ["Cộng thêm vào gió/dây", "Chỉ dùng lực nhập tay"],
-                horizontal=False,
-            )
-            m_mode = "add" if m_mode_label.startswith("Cộng") else "replace"
-            arm_tip_labels = [n.label for n in t_model.nodes if n.is_arm_tip]
-            target_opts = ["4 nút đỉnh cột (chia đều)"] + arm_tip_labels
-            m_target_label = st.selectbox("Vị trí đặt lực", target_opts, index=0)
-            m_target = "top_corners" if m_target_label.startswith("4 nút") else m_target_label
-
-            mf1, mf2, mf3 = st.columns(3)
-            m_fx = mf1.number_input("Fx (kN)", value=25.0, step=5.0, help="+X: vuông góc tuyến")
-            m_fy = mf2.number_input("Fy (kN)", value=0.0, step=5.0, help="+Y: dọc tuyến")
-            m_fz = mf3.number_input("Fz (kN)", value=-30.0, step=5.0, help="Âm: hướng xuống")
-            mm1, mm2, mm3 = st.columns(3)
-            m_mx = mm1.number_input("Mx (kN·m)", value=0.0, step=1.0)
-            m_my = mm2.number_input("My (kN·m)", value=0.0, step=1.0)
-            m_mz = mm3.number_input("Mz (kN·m)", value=0.0, step=1.0)
-
-            # Luôn dựng lại nền từ load_case để tránh cộng dồn khi rerun
-            apply_load_case(t_model, load_case)
-            _, manual_moments_knm = apply_manual_top_loads(
-                t_model,
-                fx_kn=m_fx,
-                fy_kn=m_fy,
-                fz_kn=m_fz,
-                mode=m_mode,
-                target=m_target,
-                mx_knm=m_mx,
-                my_knm=m_my,
-                mz_knm=m_mz,
-            )
-            solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
-            st.caption(
-                f"Đã gán lên **{m_target_label}**: `Fx={m_fx:.1f}, Fy={m_fy:.1f}, Fz={m_fz:.1f} kN`"
-                + (f", `M=({m_mx:.1f}, {m_my:.1f}, {m_mz:.1f}) kN·m`" if (m_mx or m_my or m_mz) else "")
-            )
-            st.session_state.manual_load_was_on = True
-        elif st.session_state.get("manual_load_was_on", False):
-            # Khi tắt checkbox, khôi phục tải gió/dây ban đầu
-            apply_load_case(t_model, load_case)
-            solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
-            st.session_state.manual_load_was_on = False
+                st.session_state.manual_load_was_on = False
 
         # Giải lại theo đúng lựa chọn Ngàm/Khớp & Khung/Giàn
         if use_frame_3d:
@@ -452,54 +440,76 @@ with tab_3d:
             st.session_state.base_moments_knm = {}
             st.session_state.member_moments_knm = {}
 
-        seg_choice = st.selectbox("Chọn phân đoạn cột", ["Tất cả"] + t_model.segments, index=0)
         manual_grp_ov = st.session_state.get("manual_group_overrides", {})
         sym_groups, mem_to_sym_group = build_symmetric_groups(t_model, member_group_overrides=manual_grp_ov)
-        grp_labels_map = {
-            "Tất cả": "Tất cả",
-            **{
-                g.group_code: f"{g.group_code} {g.segment} - {g.member_type} ({g.count} thanh, {g.section_name})"
-                for g in sym_groups
-            },
-        }
-        grp_choice = st.selectbox(
-            "Soi nhóm đồng dạng trên 3D",
-            list(grp_labels_map.keys()),
-            format_func=lambda k: grp_labels_map[k],
-            index=0,
-        )
-        color_mode = st.radio("Chế độ tô màu thanh", ["HSUD", "Ứng suất (MPa)"], horizontal=True)
-        chk1, chk2 = st.columns(2)
-        show_loads = chk1.checkbox("Mũi tên gió", value=True)
-        show_deform = chk2.checkbox("Biến dạng", value=False)
-        chk3, chk4 = st.columns(2)
-        show_labels = chk3.checkbox("Nhãn xà", value=True)
-        dark_cad = chk4.checkbox("Nền CAD tối", value=True)
-        show_member_ids = st.checkbox(
-            "Hiện nhãn thanh / nhóm trên 3D",
-            value=True,
-            help="Nên chọn riêng 1 phân đoạn (Đ1..Đn) hoặc 1 nhóm đồng dạng để đọc rõ nhất.",
-        )
-        lbl_mode_ui = st.radio(
-            "Kiểu nhãn trên 3D",
-            ["Mã nhóm [1]..[n]", "Số hiệu thanh (ID)", "Cả hai (ID[Nhóm])"],
-            horizontal=False,
-            index=0,
-        )
-        lbl_mode = "group" if lbl_mode_ui.startswith("Mã") else ("id" if lbl_mode_ui.startswith("Số") else "both")
 
-        st.divider()
-        opt_c1, opt_c2 = st.columns(2)
-        min_b_opt = opt_c1.number_input("Cánh min (mm)", 40.0, 90.0, 45.0, step=5.0)
-        min_t_opt = opt_c2.number_input("Dày min (mm)", 4.0, 10.0, 4.0, step=1.0)
-        group_sym = st.checkbox("Đồng nhất theo nhóm (Đoạn + Loại)", value=True)
-        if st.button("🤖 Tối ưu & Đồng nhất cột 3D", type="primary", use_container_width=True):
-            optimize_tower_sections(
-                t_model, lib, max_iters=4, min_b_mm=min_b_opt, min_t_mm=min_t_opt, group_by_segment=group_sym
+        with st.expander("2.3 👁️ Hiển thị & Soi mô hình 3D", expanded=False):
+            seg_choice = st.selectbox("Chọn phân đoạn cột", ["Tất cả"] + t_model.segments, index=0)
+            grp_labels_map = {
+                "Tất cả": "Tất cả",
+                **{
+                    g.group_code: f"{g.group_code} {g.segment} - {g.member_type} ({g.count} thanh, {g.section_name})"
+                    for g in sym_groups
+                },
+            }
+            grp_choice = st.selectbox(
+                "Soi nhóm đồng dạng trên 3D",
+                list(grp_labels_map.keys()),
+                format_func=lambda k: grp_labels_map[k],
+                index=0,
             )
-            # Đồng bộ ngay sang bảng Kiểm tra & Xuất Báo cáo để khối lượng thép khớp 100%
-            st.session_state.members_df = pd.DataFrame(
-                [
+            color_mode = st.radio("Chế độ tô màu thanh", ["HSUD", "Ứng suất (MPa)"], horizontal=True)
+            chk1, chk2 = st.columns(2)
+            show_loads = chk1.checkbox("Mũi tên gió", value=True)
+            show_deform = chk2.checkbox("Biến dạng", value=False)
+            chk3, chk4 = st.columns(2)
+            show_labels = chk3.checkbox("Nhãn xà", value=True)
+            dark_cad = chk4.checkbox("Nền CAD tối", value=True)
+            show_member_ids = st.checkbox(
+                "Hiện nhãn thanh / nhóm trên 3D",
+                value=True,
+                help="Nên chọn riêng 1 phân đoạn (Đ1..Đn) hoặc 1 nhóm đồng dạng để đọc rõ nhất.",
+            )
+            lbl_mode_ui = st.radio(
+                "Kiểu nhãn trên 3D",
+                ["Mã nhóm [1]..[n]", "Số hiệu thanh (ID)", "Cả hai (ID[Nhóm])"],
+                horizontal=False,
+                index=0,
+            )
+            lbl_mode = "group" if lbl_mode_ui.startswith("Mã") else ("id" if lbl_mode_ui.startswith("Số") else "both")
+
+        with st.expander("2.4 🤖 Tối ưu & Xuất CAD (.DXF)", expanded=False):
+            opt_c1, opt_c2 = st.columns(2)
+            min_b_opt = opt_c1.number_input("Cánh min (mm)", 40.0, 90.0, 45.0, step=5.0)
+            min_t_opt = opt_c2.number_input("Dày min (mm)", 4.0, 10.0, 4.0, step=1.0)
+            group_sym = st.checkbox("Đồng nhất theo nhóm (Đoạn + Loại)", value=True)
+            if st.button("🤖 Tối ưu & Đồng nhất cột 3D", type="primary", use_container_width=True):
+                optimize_tower_sections(
+                    t_model, lib, max_iters=4, min_b_mm=min_b_opt, min_t_mm=min_t_opt, group_by_segment=group_sym
+                )
+                st.session_state.members_df = pd.DataFrame(
+                    [
+                        {
+                            "Nhóm": m.segment,
+                            "Thanh": str(m.id),
+                            "Loại thanh": m.member_type,
+                            "Tiết diện": m.section_name,
+                            "L (m)": round(m.length_m, 2),
+                            "μ": m.mu,
+                            "N_max (kN)": round(max(m.axial_kn, 0.0), 1),
+                            "N_min (kN)": round(min(m.axial_kn, 0.0), 1),
+                            "M_tư max (kN·m)": m.check.m_max_knm if m.check else 0.0,
+                            "M_tư min (kN·m)": m.check.m_min_knm if m.check else 0.0,
+                            "TH kéo": t_model.config.load_case.split(" ")[0],
+                            "TH nén": t_model.config.load_case.split(" ")[0],
+                        }
+                        for m in t_model.members
+                    ]
+                )
+                st.rerun()
+
+            if st.button("📥 Đẩy kết quả 3D sang Xuất Báo cáo", use_container_width=True):
+                rows_3d = [
                     {
                         "Nhóm": m.segment,
                         "Thanh": str(m.id),
@@ -516,43 +526,21 @@ with tab_3d:
                     }
                     for m in t_model.members
                 ]
+                st.session_state.members_df = pd.DataFrame(rows_3d)
+                st.success(f"Đã đẩy {len(rows_3d)} thanh 3D sang Tab Kiểm tra & Xuất Báo cáo!")
+
+            st.download_button(
+                label="📤 Xuất file CAD (.DXF)",
+                data=export_tower_to_dxf_bytes(t_model, unit_mm=True),
+                file_name="CuongTower_3D.dxf",
+                mime="application/dxf",
+                use_container_width=True,
             )
-            st.rerun()
 
-        if st.button("📥 Đẩy kết quả 3D sang Xuất Báo cáo", use_container_width=True):
-            rows_3d = []
-            for m in t_model.members:
-                rows_3d.append(
-                    {
-                        "Nhóm": m.segment,
-                        "Thanh": str(m.id),
-                        "Loại thanh": m.member_type,
-                        "Tiết diện": m.section_name,
-                        "L (m)": round(m.length_m, 2),
-                        "μ": m.mu,
-                        "N_max (kN)": round(max(m.axial_kn, 0.0), 1),
-                        "N_min (kN)": round(min(m.axial_kn, 0.0), 1),
-                        "M_tư max (kN·m)": m.check.m_max_knm if m.check else 0.0,
-                        "M_tư min (kN·m)": m.check.m_min_knm if m.check else 0.0,
-                        "TH kéo": t_model.config.load_case.split(" ")[0],
-                        "TH nén": t_model.config.load_case.split(" ")[0],
-                    }
-                )
-            st.session_state.members_df = pd.DataFrame(rows_3d)
-            st.success(f"Đã đẩy {len(rows_3d)} thanh 3D sang Tab Kiểm tra & Xuất Báo cáo!")
-
-        st.download_button(
-            label="📤 Xuất file CAD (.DXF)",
-            data=export_tower_to_dxf_bytes(t_model, unit_mm=True),
-            file_name="CuongTower_3D.dxf",
-            mime="application/dxf",
-            use_container_width=True,
-        )
-
-        if t_model.optimization_log:
-            st.markdown("#### 📜 Dòng lệnh tối ưu")
-            for line in t_model.optimization_log:
-                st.caption(f"• {line}")
+            if t_model.optimization_log:
+                st.markdown("**📜 Nhật ký tối ưu:**")
+                for line in t_model.optimization_log:
+                    st.caption(f"• {line}")
 
     with c3d_view:
         # KPI nhanh của mô hình 3D + Ứng suất max/min
