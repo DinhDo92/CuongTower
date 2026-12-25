@@ -63,6 +63,7 @@ from cuongtower.tower_3d import (
 )
 from cuongtower.viz_3d import (
     build_force_profile_figure,
+    build_group_preview_3d_figure,
     build_mode_shape_3d_figure,
     build_tower_3d_figure,
 )
@@ -442,7 +443,8 @@ with tab_3d:
             st.session_state.member_moments_knm = {}
 
         seg_choice = st.selectbox("Chọn phân đoạn cột", ["Tất cả"] + t_model.segments, index=0)
-        sym_groups, mem_to_sym_group = build_symmetric_groups(t_model)
+        manual_grp_ov = st.session_state.get("manual_group_overrides", {})
+        sym_groups, mem_to_sym_group = build_symmetric_groups(t_model, member_group_overrides=manual_grp_ov)
         grp_labels_map = {
             "Tất cả": "Tất cả",
             **{
@@ -763,7 +765,8 @@ with tab_3d:
         st.dataframe(pd.DataFrame(seg_rows), use_container_width=True, hide_index=True, height=280)
 
     # --- BẢNG GOM NHÓM THANH ĐỒNG DẠNG (ĐỐI XỨNG 4 MẶT: 4 / 8 THANH) ---
-    sym_groups, mem_to_sym_group = build_symmetric_groups(t_model)
+    manual_grp_ov = st.session_state.get("manual_group_overrides", {})
+    sym_groups, mem_to_sym_group = build_symmetric_groups(t_model, member_group_overrides=manual_grp_ov)
     st.divider()
     g_hdr_c1, g_hdr_c2, g_hdr_c3 = st.columns([1.8, 1.1, 1.0])
     g_hdr_c1.markdown(
@@ -867,7 +870,93 @@ with tab_3d:
         }
         for g in sym_groups
     ]
-    st.dataframe(pd.DataFrame(sym_table_rows), use_container_width=True, hide_index=True, height=340)
+    st.caption(
+        "Kích trực tiếp vào **1 dòng nhóm** trong bảng bên trái để **mô hình 3D soi nhanh bên phải** hiện ngay các thanh thuộc nhóm đó "
+        "(xanh ngọc = các thanh trong nhóm, cam = **thanh nguy hiểm nhất**). Nếu tự động gom nhầm, bạn có thể **chọn lại thanh & tiết diện** ngay bên dưới."
+    )
+    gp_left, gp_right = st.columns([1.45, 1.05], gap="medium")
+    with gp_left:
+        sym_event = st.dataframe(
+            pd.DataFrame(sym_table_rows),
+            use_container_width=True,
+            hide_index=True,
+            height=430,
+            on_select="rerun",
+            selection_mode="single-row",
+            key="sym_groups_selector",
+        )
+    sel_rows = sym_event.selection.rows if sym_event and hasattr(sym_event, "selection") else []
+    sel_idx = sel_rows[0] if sel_rows else 0
+    if sel_idx >= len(sym_groups):
+        sel_idx = 0
+    sel_group = sym_groups[sel_idx] if sym_groups else None
+
+    with gp_right:
+        if sel_group is not None:
+            fig_grp_preview = build_group_preview_3d_figure(
+                t_model,
+                group_code=sel_group.group_code,
+                member_ids=sel_group.member_ids,
+                governing_id=sel_group.governing_id,
+                section_name=sel_group.section_name,
+                dark_mode=dark_cad,
+            )
+            st.plotly_chart(fig_grp_preview, use_container_width=True)
+
+    if sel_group is not None:
+        with st.expander(
+            f"✏️ Hiệu chỉnh thủ công nhóm {sel_group.group_code} ({sel_group.count} thanh: {sel_group.member_ids_str})",
+            expanded=False,
+        ):
+            all_mem_ids = sorted(m.id for m in t_model.members)
+            ef1, ef2 = st.columns([1.6, 1.0])
+            new_mem_ids = ef1.multiselect(
+                f"Chọn lại các thanh thuộc nhóm {sel_group.group_code} (thêm / bớt thanh)",
+                options=all_mem_ids,
+                default=sel_group.member_ids,
+                key=f"edit_ids_{sel_group.group_code}",
+            )
+            cur_sec = sel_group.section_name.split(",")[0].strip()
+            sec_idx = all_section_names.index(cur_sec) if cur_sec in all_section_names else 0
+            new_grp_sec = ef2.selectbox(
+                f"Đổi tiết diện chung cho nhóm {sel_group.group_code}",
+                options=all_section_names,
+                index=sec_idx,
+                key=f"edit_sec_{sel_group.group_code}",
+            )
+            eb1, eb2, _ = st.columns([1.2, 1.2, 1.6])
+            if eb1.button("✅ Lưu nhóm & tiết diện", type="primary", use_container_width=True, key=f"save_grp_{sel_group.group_code}"):
+                ov = dict(st.session_state.get("manual_group_overrides", {}))
+                # Thanh bị bỏ ra khỏi nhóm sẽ tách thành nhóm riêng để không bị mất
+                old_set = set(sel_group.member_ids)
+                new_set = set(new_mem_ids)
+                for removed_id in old_set - new_set:
+                    ov[removed_id] = f"[Tách-{removed_id}]"
+                for mid in new_set:
+                    ov[mid] = sel_group.group_code
+                st.session_state.manual_group_overrides = ov
+
+                for m in t_model.members:
+                    if m.id in new_set:
+                        m.section_name = new_grp_sec
+                solve_tower_fem(t_model, lib, bolt_grade=bolt_grade, curve=curve)
+                if use_frame_3d:
+                    m_tu_map, base_m_map = solve_tower_frame_3d(
+                        t_model,
+                        lib,
+                        support_type=support_type,
+                        bolt_grade=bolt_grade,
+                        curve=curve,
+                        nodal_moments_knm=manual_moments_knm if manual_moments_knm else None,
+                    )
+                    st.session_state.base_moments_knm = base_m_map
+                    st.session_state.member_moments_knm = m_tu_map
+                st.rerun()
+
+            if eb2.button("↩️ Khôi phục gom nhóm tự động", use_container_width=True, key="reset_grp_ov"):
+                st.session_state.manual_group_overrides = {}
+                st.rerun()
+
     if st.session_state.get("group_opt_log"):
         for ln in st.session_state.group_opt_log:
             st.caption(f"• {ln}")
