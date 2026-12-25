@@ -1724,6 +1724,48 @@ with tab_report:
                 "Hãy bấm **'Đẩy kết quả 3D sang Xuất Báo cáo'** hoặc **'Tự động tối ưu tất cả'** để đồng bộ 100%."
             )
 
+    # --- BẢNG KIỂM TRA THEO NHÓM ĐỒNG DẠNG (LẤY THANH NGUY HIỂM NHẤT) ---
+    group_check_rows = []
+    if tm_rep is not None:
+        rep_groups, _ = build_symmetric_groups(
+            tm_rep, member_group_overrides=st.session_state.get("manual_group_overrides", {})
+        )
+        for g in rep_groups:
+            group_check_rows.append(
+                {
+                    "Nhóm": g.group_code,
+                    "Đoạn": g.segment,
+                    "Loại thanh": g.member_type,
+                    "SL": g.count,
+                    "Các thanh trong nhóm": g.member_ids_str,
+                    "Thanh nguy hiểm": f"#{g.governing_id}",
+                    "Tiết diện": g.section_name,
+                    "L (m)": g.length_m,
+                    "N_max (kN)": g.n_max_kn,
+                    "N_min (kN)": g.n_min_kn,
+                    "M_tư (kN·m)": g.m_tu_knm,
+                    "σ_max (MPa)": g.sigma_max_mpa,
+                    "σ_min (MPa)": g.sigma_min_mpa,
+                    "λ_tt/[λ]": f"{g.lambda_tt:.1f}/{g.lambda_limit:.0f}",
+                    "φ": g.phi,
+                    "HSUD": g.hsud,
+                    "BL M16/20/24": f"{g.bolts_m16}/{g.bolts_m20}/{g.bolts_m24}",
+                    "KL nhóm (kg)": g.total_weight_kg,
+                    "KQ": g.status,
+                }
+            )
+        with st.expander(
+            f"🧩 Bảng kiểm tra theo nhóm đồng dạng ({len(group_check_rows)} nhóm — lấy thanh nguy hiểm nhất đại diện)",
+            expanded=True,
+        ):
+            g_ok = sum(1 for r in group_check_rows if r["KQ"] == "ĐẠT")
+            g_fail = len(group_check_rows) - g_ok
+            st.caption(
+                f"Tổng số nhóm: **{len(group_check_rows)}** | Đạt: **{g_ok}** | Không đạt: **{g_fail}** | "
+                "Mỗi nhóm lấy bao lực kéo/nén/mô-men của thanh nguy hiểm nhất (`#<id>`) để tính toán."
+            )
+            st.dataframe(pd.DataFrame(group_check_rows), hide_index=True, use_container_width=True, height=320)
+
     # --- BẢNG TỔNG HỢP VẬT LIỆU (THÉP GÓC + THÉP TẤM + BULÔNG + MẠ KẼM) ---
     with st.expander("📦 Bảng tổng hợp vật liệu — List of Material (Thép góc, Thép tấm, Bulông, Mạ kẽm)", expanded=True):
         bc1, bc2, bc3, bc4 = st.columns(4)
@@ -1746,10 +1788,12 @@ with tab_report:
     excel_bytes = export_report_excel_bytes(
         current_results, project_name, engineer_name, bolt_grade,
         deflection_rows=deflection_rows, reaction_rows=reaction_rows, boq_rows=boq["rows"],
+        group_check_rows=group_check_rows,
     )
     html_str = export_report_html(
         current_results, project_name, engineer_name, bolt_grade,
         deflection_rows=deflection_rows, reaction_rows=reaction_rows, boq_rows=boq["rows"],
+        group_check_rows=group_check_rows,
     )
 
     d1, d2, _ = st.columns([1.2, 1.2, 2])
