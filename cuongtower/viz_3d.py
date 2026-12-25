@@ -18,6 +18,7 @@ def build_tower_3d_figure(
     show_labels: bool = True,
     dark_mode: bool = True,
     color_mode: str = "HSUD",
+    show_member_ids: bool = False,
 ) -> go.Figure:
     """Vẽ sơ đồ tính 3D cột thép giàn không gian tô màu theo HSUD hoặc ứng suất kéo/nén (MPa)."""
     fig = go.Figure()
@@ -50,6 +51,7 @@ def build_tower_3d_figure(
         )
 
     def_x, def_y, def_z = [], [], []
+    id_x, id_y, id_z, id_text, id_hover = [], [], [], [], []
 
     for m in model.members:
         xi, yi, zi = get_coord(m.node_i)
@@ -109,6 +111,13 @@ def build_tower_3d_figure(
         b[3].extend([zi, zj, None])
         b[4].extend([tip_text, tip_text, ""])
 
+        if show_member_ids:
+            id_x.append(0.5 * (xi + xj))
+            id_y.append(0.5 * (yi + yj))
+            id_z.append(0.5 * (zi + zj))
+            id_text.append(str(m.id))
+            id_hover.append(tip_text)
+
         if show_deformed:
             dxi, dyi, dzi = get_coord(m.node_i, deformed=True)
             dxj, dyj, dzj = get_coord(m.node_j, deformed=True)
@@ -158,6 +167,26 @@ def build_tower_3d_figure(
                 line=dict(color="#38bdf8", width=2.0, dash="dash"),
                 name=f"Biến dạng (×{deform_scale:.0f})",
                 hoverinfo="skip",
+            )
+        )
+
+    # Nhãn số hiệu từng thanh tại trung điểm (giống sơ đồ thanh D242-70new)
+    if show_member_ids and id_x:
+        fig.add_trace(
+            go.Scatter3d(
+                x=id_x,
+                y=id_y,
+                z=id_z,
+                mode="text",
+                text=id_text,
+                textposition="middle center",
+                textfont=dict(
+                    color="#f8fafc" if dark_mode else "#0f172a",
+                    size=9 if highlight_segment == "Tất cả" else 11,
+                ),
+                name="Số hiệu thanh",
+                hovertext=id_hover,
+                hovertemplate="%{hovertext}<extra></extra>",
             )
         )
 
