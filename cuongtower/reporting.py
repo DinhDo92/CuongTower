@@ -64,8 +64,9 @@ def export_report_excel_bytes(
     deflection_rows: List[dict] | None = None,
     reaction_rows: List[dict] | None = None,
     boq_rows: List[dict] | None = None,
+    group_check_rows: List[dict] | None = None,
 ) -> bytes:
-    """Xuất báo cáo Excel (.xlsx) gồm TongHop, KiemTraThanh, ChuyenVi, PhanLucMong, TongHopVatLieu."""
+    """Xuất báo cáo Excel (.xlsx) gồm TongHop, KiemTraNhomDongDang, KiemTraThanh, ChuyenVi, PhanLucMong, TongHopVatLieu."""
     df = results_to_dataframe(results)
     total = len(results)
     passed = sum(1 for r in results if r.status == "ĐẠT")
@@ -177,6 +178,56 @@ def export_report_excel_bytes(
 
         ws.freeze_panes = "E5"
 
+        # Sheet KiemTraNhomDongDang (nếu có)
+        if group_check_rows:
+            df_g = pd.DataFrame(group_check_rows)
+            df_g.to_excel(writer, sheet_name="KiemTraNhomDongDang", index=False, startrow=3)
+            ws_g = writer.sheets["KiemTraNhomDongDang"]
+            ng_cols = len(df_g.columns)
+            ws_g.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ng_cols)
+            ws_g["A1"] = f"BẢNG KIỂM TRA THEO NHÓM ĐỒNG DẠNG - LẤY THANH NGUY HIỂM NHẤT ({project_name})"
+            ws_g["A1"].font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+            ws_g["A1"].fill = PatternFill("solid", fgColor="1E3A5F")
+            ws_g["A1"].alignment = Alignment(horizontal="center", vertical="center")
+            ws_g.row_dimensions[1].height = 28
+
+            ws_g.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ng_cols)
+            ws_g["A2"] = "Mỗi nhóm đồng dạng (4 thanh / 8 thanh đối xứng) lấy bao lực kéo N_max, nén N_min, mô-men M_tư của thanh nguy hiểm nhất để kiểm tra TCVN 5575:2024."
+            ws_g["A2"].font = Font(name="Arial", size=9, italic=True, color="333333")
+            ws_g["A2"].alignment = Alignment(horizontal="center", vertical="center")
+
+            for c_idx in range(1, ng_cols + 1):
+                c = ws_g.cell(row=4, column=c_idx)
+                c.fill = header_fill
+                c.font = header_font
+                c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                c.border = border
+                col_n = str(df_g.columns[c_idx - 1])
+                w = max(len(col_n) + 3, 10)
+                if "Các thanh" in col_n:
+                    w = 28
+                elif "Loại" in col_n:
+                    w = 16
+                ws_g.column_dimensions[get_column_letter(c_idx)].width = w
+            ws_g.row_dimensions[4].height = 28
+
+            g_status_col = df_g.columns.get_loc("KQ") + 1 if "KQ" in df_g.columns else None
+            for r_idx in range(5, 5 + len(df_g)):
+                for c_idx in range(1, ng_cols + 1):
+                    cell = ws_g.cell(row=r_idx, column=c_idx)
+                    cell.border = border
+                    cell.font = Font(name="Arial", size=9)
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                if g_status_col:
+                    st_c = ws_g.cell(row=r_idx, column=g_status_col)
+                    if st_c.value == "ĐẠT":
+                        st_c.fill = ok_fill
+                        st_c.font = ok_font
+                    else:
+                        st_c.fill = fail_fill
+                        st_c.font = fail_font
+            ws_g.freeze_panes = "F5"
+
         # Sheet ChuyenVi (nếu có)
         if deflection_rows:
             df_def = pd.DataFrame(deflection_rows)
@@ -269,6 +320,7 @@ def export_report_html(
     deflection_rows: List[dict] | None = None,
     reaction_rows: List[dict] | None = None,
     boq_rows: List[dict] | None = None,
+    group_check_rows: List[dict] | None = None,
 ) -> str:
     """Xuất thuyết minh HTML chuẩn in ấn (mở bằng trình duyệt -> Ctrl+P lưu PDF)."""
     total = len(results)
@@ -318,7 +370,8 @@ def export_report_html(
         return f"<h3 style='margin:16px 0 6px 0; color:#1E3A5F;'>{title}</h3><table><thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table>"
 
     extra_sections = (
-        _dict_table_html("2. Kết quả chuyển vị đỉnh &amp; các cao độ (mm)", deflection_rows)
+        _dict_table_html("1B. Bảng kiểm tra theo nhóm đồng dạng — lấy thanh nguy hiểm nhất đại diện", group_check_rows)
+        + _dict_table_html("2. Kết quả chuyển vị đỉnh &amp; các cao độ (mm)", deflection_rows)
         + _dict_table_html("3. Nội lực / Phản lực tại 4 chân cột (kN)", reaction_rows)
         + _dict_table_html("4. Bảng tổng hợp vật liệu — List of Material (kg)", boq_rows)
     )
