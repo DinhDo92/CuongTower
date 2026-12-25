@@ -14,7 +14,9 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
 
-from .tower_3d import Member3D, TowerModel3D
+from .design_engine import MemberInput, auto_select_section
+from .sections import SectionLibrary
+from .tower_3d import Member3D, TowerModel3D, solve_tower_fem
 
 
 @dataclass
@@ -193,3 +195,82 @@ def build_symmetric_groups(
         )
 
     return groups, member_to_group
+
+
+def auto_select_symmetric_groups(
+    model: TowerModel3D,
+    lib: SectionLibrary,
+    max_iters: int = 3,
+    min_b_mm: float = 45.0,
+    min_t_mm: float = 4.0,
+    max_hsud: float = 0.95,
+    bolt_grade: str = "5.6",
+    curve: str = "b",
+) -> Tuple[List[SymmetricGroup], List[str]]:
+    """Tự động chọn 1 tiết diện nhẹ nhất & đạt chuẩn cho từng nhóm thanh đồng dạng.
+
+    Với mỗi nhóm (cùng chiều dài, cùng vị trí đối xứng 4 mặt):
+    - Lấy thanh nguy hiểm nhất trong nhóm (bao lực kéo N_max, nén N_min, mô-men M_tư max).
+    - Chọn tiết diện đạt TCVN 5575:2024 + kích thước tối thiểu ngành điện (EVN).
+    - Gán đồng nhất tiết diện đó cho toàn bộ thanh trong nhóm rồi giải lại FEM 3D.
+    """
+    evn_mins = {
+        "Thanh chính": (max(min_b_mm, 90.0), max(min_t_mm, 6.0)),
+        "Thanh xà nén": (max(min_b_mm, 65.0), max(min_t_mm, 5.0)),
+        "Thanh xà kéo": (max(min_b_mm, 60.0), max(min_t_mm, 5.0)),
+        "Thanh xiên gối": (max(min_b_mm, 50.0), max(min_t_mm, 4.0)),
+        "Thanh xiên": (max(min_b_mm, 50.0), max(min_t_mm, 4.0)),
+        "Thanh phụ": (min_b_mm, min_t_mm),
+    }
+
+    logs: List[str] = []
+    groups: List[SymmetricGroup] = []
+    mem_by_id = {m.id: m for m in model.members}
+
+    for it in range(1, max_iters + 1):
+        groups, _ = build_symmetric_groups(model)
+        changed_groups = 0
+        w_before = model.total_weight_kg
+
+        for g in groups:
+            gov_m = mem_by_id.get(g.governing_id)
+            if gov_m is None:
+                continue
+            b_min, t_min = evn_mins.get(g.member_type, (min_b_mm, min_t_mm))
+            rep = MemberInput(
+                group_id=g.group_code,
+                member_name=f"#{g.governing_id}",
+                member_type=g.member_type,
+                section_name=gov_m.section_name,
+                length_m=g.length_m,
+                mu=max(mem_by_id[i].mu for i in g.member_ids),
+                n_max_kn=g.n_max_kn,
+                n_min_kn=g.n_min_kn,
+                m_max_knm=g.m_tu_knm,
+                m_min_knm=g.m_tu_knm,
+                bolt_grade=bolt_grade,
+                curve=curve,
+            )
+            best, _ = auto_select_section(
+                rep,
+                lib,
+                allowed_series=("L", "HL"),
+                max_hsud=max_hsud,
+                min_b_mm=b_min,
+                min_t_mm=t_min,
+            )
+            if best is not None:
+                new_sec = best.section_name
+                if any(mem_by_id[i].section_name != new_sec for i in g.member_ids):
+                    for i in g.member_ids:
+                        mem_by_id[i].section_name = new_sec
+                    changed_groups += 1
+
+        solve_tower_fem(model, lib, bolt_grade=bolt_grade, curve=curve)
+        w_after = model.total_weight_kg
+        logs.append(f"Vòng {it}: cập nhật {changed_groups} nhóm đồng dạng | KL: {w_before:,.0f} → {w_after:,.0f} kg")
+        if changed_groups == 0:
+            break
+
+    groups, _ = build_symmetric_groups(model)
+    return groups, logs
