@@ -34,6 +34,7 @@ from cuongtower.cad_io import (
     import_tower_from_dxf_bytes,
 )
 from cuongtower.frame_3d import solve_tower_frame_3d
+from cuongtower.grouping import build_symmetric_groups
 from cuongtower.modal import run_modal_analysis
 from cuongtower.load_cases import (
     ArmLoadInput,
@@ -736,6 +737,69 @@ with tab_3d:
             for m in seg_mems
         ]
         st.dataframe(pd.DataFrame(seg_rows), use_container_width=True, hide_index=True, height=280)
+
+    # --- BẢNG GOM NHÓM THANH ĐỒNG DẠNG (ĐỐI XỨNG 4 MẶT: 4 / 8 THANH) ---
+    sym_groups, mem_to_sym_group = build_symmetric_groups(t_model)
+    st.divider()
+    g_hdr_c1, g_hdr_c2 = st.columns([2.2, 1.0])
+    g_hdr_c1.markdown(
+        f"#### 🧩 Bảng gom nhóm thanh đồng dạng ({len(t_model.members)} thanh → **{len(sym_groups)} nhóm** đối xứng 4/8 thanh)"
+    )
+    if g_hdr_c2.button("🔄 Đồng bộ mã nhóm [1]..[n] sang Báo cáo", use_container_width=True):
+        grp_rows_sync = []
+        for g in sym_groups:
+            gov_m = next((mm for mm in t_model.members if mm.id == g.governing_id), None)
+            if gov_m is None:
+                continue
+            grp_rows_sync.append(
+                {
+                    "Nhóm": g.group_code,
+                    "Thanh": g.member_ids_str,
+                    "Loại thanh": g.member_type,
+                    "Tiết diện": gov_m.section_name,
+                    "L (m)": g.length_m,
+                    "μ": gov_m.mu,
+                    "N_max (kN)": g.n_max_kn,
+                    "N_min (kN)": g.n_min_kn,
+                    "M_tư max (kN·m)": g.m_tu_knm,
+                    "M_tư min (kN·m)": g.m_tu_knm,
+                    "TH kéo": t_model.config.load_case.split(" ")[0],
+                    "TH nén": t_model.config.load_case.split(" ")[0],
+                }
+            )
+        st.session_state.members_df = pd.DataFrame(grp_rows_sync)
+        st.success(f"Đã đẩy {len(grp_rows_sync)} nhóm đồng dạng sang Tab Kiểm tra & Xuất Báo cáo!")
+
+    st.caption(
+        "Tự động gom các thanh đối xứng quanh trục đứng `Z` (cùng đốt, loại thanh, cao độ `z`, khoảng cách tới tâm `r` và chiều dài `L`): "
+        "ví dụ 4 thanh chính / giằng mặt bằng → **4 thanh/nhóm**, 8 thanh xiên đối xứng 4 mặt → **8 thanh/nhóm**. "
+        "Nội lực hiển thị là **bao nguy hiểm nhất** của cả nhóm."
+    )
+    sym_table_rows = [
+        {
+            "Nhóm": g.group_code,
+            "Đoạn": g.segment,
+            "Loại thanh": g.member_type,
+            "SL": g.count,
+            "Các thanh trong nhóm": g.member_ids_str,
+            "Tiết diện": g.section_name,
+            "L (m)": g.length_m,
+            "KL nhóm (kg)": g.total_weight_kg,
+            "Thanh nguy hiểm": f"#{g.governing_id}",
+            "N_max (kN)": g.n_max_kn,
+            "N_min (kN)": g.n_min_kn,
+            "M_tư (kN·m)": g.m_tu_knm,
+            "σ_max (MPa)": g.sigma_max_mpa,
+            "σ_min (MPa)": g.sigma_min_mpa,
+            "λ_tt/[λ]": f"{g.lambda_tt:.1f}/{g.lambda_limit:.0f}",
+            "φ": g.phi,
+            "HSUD": g.hsud,
+            "BL M16/20/24": f"{g.bolts_m16}/{g.bolts_m20}/{g.bolts_m24}",
+            "KQ": g.status,
+        }
+        for g in sym_groups
+    ]
+    st.dataframe(pd.DataFrame(sym_table_rows), use_container_width=True, hide_index=True, height=340)
 
 # ==========================================================
 # TAB 1B: PHÂN TÍCH DAO ĐỘNG RIÊNG 3D (MODE 1–10)
