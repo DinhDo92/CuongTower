@@ -73,6 +73,8 @@ def build_tower_3d_figure(
         lam_lim = m.check.lambda_limit if m.check else 200.0
         phi_v = m.check.phi if m.check else 1.0
         f_mpa = m.check.f_mpa if m.check else 0.0
+        m_tu_knm = max(m.check.m_max_knm, m.check.m_min_knm) if m.check else 0.0
+        m_tu_kgcm = max(m.check.m_max_kgcm, m.check.m_min_kgcm) if m.check else 0.0
 
         if color_mode == "Ứng suất (MPa)":
             # Thanh chịu nén chiếm ưu thế nếu |smin| > smax
@@ -99,7 +101,7 @@ def build_tower_3d_figure(
         tip_text = (
             f"<b>Thanh #{m.id} ({m.segment})</b><br>"
             f"Loại: {m.member_type} | {m.section_name}<br>"
-            f"L = {m.length_m:.2f} m | N = {m.axial_kn:+.1f} kN<br>"
+            f"L = {m.length_m:.2f} m | N = {m.axial_kn:+.1f} kN | M_tư = {m_tu_knm:.3f} kN·m ({m_tu_kgcm:.0f} kg·cm)<br>"
             f"σ_max = {smax:.1f} MPa ({smax_kg:.0f} kgf/cm²)<br>"
             f"σ_min = {smin:.1f} MPa ({smin_kg:.0f} kgf/cm²)<br>"
             f"f = {f_mpa:.1f} MPa | λ = {lam_tt:.1f}/{lam_lim:.0f} | φ = {phi_v:.3f}<br>"
