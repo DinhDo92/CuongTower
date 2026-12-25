@@ -34,6 +34,7 @@ from cuongtower.cad_io import (
     import_tower_from_dxf_bytes,
 )
 from cuongtower.frame_3d import solve_tower_frame_3d
+from cuongtower.modal import run_modal_analysis
 from cuongtower.load_cases import (
     ArmLoadInput,
     LoadComboSpec,
@@ -59,7 +60,11 @@ from cuongtower.tower_3d import (
     optimize_tower_sections,
     solve_tower_fem,
 )
-from cuongtower.viz_3d import build_force_profile_figure, build_tower_3d_figure
+from cuongtower.viz_3d import (
+    build_force_profile_figure,
+    build_mode_shape_3d_figure,
+    build_tower_3d_figure,
+)
 
 st.set_page_config(
     page_title="CuongTower - Kết cấu thép cột điện 110kV–220kV",
@@ -198,9 +203,10 @@ k3.metric("Không đạt", f"{failed_m}", delta_color="inverse")
 k4.metric("HSUD lớn nhất", f"{max_hsud:.3f}")
 k5.metric("Tổng khối lượng", f"{total_kg:.1f} kg")
 
-tab_3d, tab_loads, tab_check, tab_lib, tab_report = st.tabs(
+tab_3d, tab_modal, tab_loads, tab_check, tab_lib, tab_report = st.tabs(
     [
         "🏗️ Sơ đồ 3D & Phân tích FEM",
+        "📊 Dao động riêng (Mode 1–10)",
         "⚡ Gán tải & Tổ hợp (CB)",
         "🧮 Kiểm tra & Chọn tiết diện",
         "📚 Thư viện thép L & HL",
@@ -730,6 +736,97 @@ with tab_3d:
             for m in seg_mems
         ]
         st.dataframe(pd.DataFrame(seg_rows), use_container_width=True, hide_index=True, height=280)
+
+# ==========================================================
+# TAB 1B: PHÂN TÍCH DAO ĐỘNG RIÊNG 3D (MODE 1–10)
+# ==========================================================
+with tab_modal:
+    st.subheader(f"Phân tích dao động riêng 3D — Tần số thứ 1 đến 10 ({t_model.config.preset_name})")
+    st.caption(
+        "Giải bài toán trị riêng tổng quát `K_ff · φ = ω² · M_ff · φ` (ma trận khối lượng tập trung lumped mass). "
+        "Tự động cập nhật khi bạn thay đổi tiết diện thanh chính, tối ưu cột hoặc đổi mẫu cột ở Tab 3D."
+    )
+
+    mc1, mc2, mc3, mc4 = st.columns([1.0, 1.0, 1.0, 1.0])
+    n_modes_req = int(mc1.number_input("Số dạng dao động cần tính", min_value=5, max_value=20, value=10, step=1))
+    extra_m_pct = mc2.number_input("Bản mã + bulông (% KL)", min_value=0.0, max_value=40.0, value=22.0, step=1.0, help="Mặc định 22% = bản mã 15% + bulông 7%.")
+    arm_extra_kg = mc3.number_input("KL sứ/dây thêm mỗi đầu xà (kg)", min_value=0.0, max_value=2000.0, value=0.0, step=50.0)
+    mode_scale = mc4.number_input("Biên độ vẽ dạng dao động (m)", min_value=0.5, max_value=8.0, value=2.0, step=0.5)
+
+    modal_res = run_modal_analysis(
+        t_model,
+        lib,
+        n_modes=n_modes_req,
+        extra_mass_pct=extra_m_pct,
+        arm_extra_mass_kg=arm_extra_kg,
+    )
+    for w_msg in modal_res.warnings:
+        st.warning(w_msg)
+
+    if modal_res.modes:
+        m1 = modal_res.modes[0]
+        m2 = modal_res.modes[1] if len(modal_res.modes) > 1 else m1
+        mk1, mk2, mk3, mk4, mk5 = st.columns(5)
+        mk1.metric("Tần số f₁ (Mode 1)", f"{m1.freq_hz:.3f} Hz", delta=m1.dominant_type, delta_color="off")
+        mk2.metric("Chu kỳ T₁ (Mode 1)", f"{m1.period_s:.4f} s")
+        mk3.metric("Tần số f₂ (Mode 2)", f"{m2.freq_hz:.3f} Hz", delta=m2.dominant_type, delta_color="off")
+        mk4.metric("Tổng khối lượng M", f"{modal_res.total_mass_kg:,.0f} kg", delta=f"{modal_res.total_mass_kg/1000:.2f} tấn", delta_color="off")
+        mk5.metric("Tham gia KL (ΣX / ΣY)", f"{modal_res.sum_part_x_pct:.1f}% / {modal_res.sum_part_y_pct:.1f}%")
+
+        # Bảng & Biểu đồ
+        ml_col, mr_col = st.columns([1.25, 1.0], gap="medium")
+        with ml_col:
+            st.markdown("#### Bảng tần số & chu kỳ dao động riêng")
+            modal_rows = [
+                {
+                    "Mode": mm.mode_no,
+                    "Tần số f (Hz)": mm.freq_hz,
+                    "Chu kỳ T (s)": mm.period_s,
+                    "ω (rad/s)": mm.omega_rad_s,
+                    "Tham gia X (%)": mm.part_x_pct,
+                    "Tham gia Y (%)": mm.part_y_pct,
+                    "Tham gia Z (%)": mm.part_z_pct,
+                    "Chỉ số xoắn": mm.torsion_index,
+                    "Dạng dao động": mm.dominant_type,
+                }
+                for mm in modal_res.modes
+            ]
+            st.dataframe(pd.DataFrame(modal_rows), hide_index=True, use_container_width=True)
+
+            import plotly.graph_objects as _go
+            fig_freq = _go.Figure(
+                _go.Bar(
+                    x=[f"Mode {mm.mode_no}" for mm in modal_res.modes],
+                    y=[mm.freq_hz for mm in modal_res.modes],
+                    marker=dict(color="#1E3A5F"),
+                    text=[f"{mm.freq_hz:.2f} Hz" for mm in modal_res.modes],
+                    textposition="outside",
+                )
+            )
+            fig_freq.update_layout(
+                title="Phổ tần số dao động riêng (Hz)",
+                yaxis_title="Tần số f (Hz)",
+                height=310,
+                margin=dict(l=10, r=10, t=40, b=30),
+            )
+            st.plotly_chart(fig_freq, use_container_width=True)
+
+        with mr_col:
+            mode_opts = [f"Mode {mm.mode_no} — f={mm.freq_hz:.3f} Hz ({mm.dominant_type})" for mm in modal_res.modes]
+            sel_mode_idx = st.selectbox("Chọn Mode để xem dạng dao động 3D", range(len(mode_opts)), format_func=lambda i: mode_opts[i], index=0)
+            sel_mm = modal_res.modes[sel_mode_idx]
+            fig_mode = build_mode_shape_3d_figure(
+                t_model,
+                sel_mm.mode_shape,
+                sel_mm.mode_no,
+                sel_mm.freq_hz,
+                sel_mm.period_s,
+                sel_mm.dominant_type,
+                scale_m=mode_scale,
+                dark_mode=dark_cad,
+            )
+            st.plotly_chart(fig_mode, use_container_width=True)
+
 
 # ==========================================================
 # TAB 1: GÁN TẢI & TỔ HỢP BAO NỘI LỰC (theo mẫu D242-70new)
