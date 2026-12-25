@@ -360,6 +360,11 @@ with tab_3d:
         chk3, chk4 = st.columns(2)
         show_labels = chk3.checkbox("Nhãn xà", value=True)
         dark_cad = chk4.checkbox("Nền CAD tối", value=True)
+        show_member_ids = st.checkbox(
+            "Hiện số hiệu từng thanh (ID)",
+            value=True,
+            help="Nên chọn riêng 1 phân đoạn (Đ1..Đn) để đọc số hiệu từng thanh rõ nhất.",
+        )
 
         st.divider()
         opt_c1, opt_c2 = st.columns(2)
@@ -454,6 +459,7 @@ with tab_3d:
             show_labels=show_labels,
             dark_mode=dark_cad,
             color_mode=color_mode,
+            show_member_ids=show_member_ids,
         )
         st.plotly_chart(fig_3d, use_container_width=True)
 
