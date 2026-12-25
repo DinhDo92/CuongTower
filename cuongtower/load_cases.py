@@ -93,22 +93,67 @@ def build_default_arm_loads(model: TowerModel3D) -> List[ArmLoadInput]:
 
 
 def build_default_combinations(model: TowerModel3D) -> List[LoadComboSpec]:
-    """Tạo danh sách 8 tổ hợp chuẩn theo đúng quy ước báo cáo D242-70new."""
+    """Tạo đầy đủ tổ hợp tải chuẩn cột đỡ theo đúng báo cáo D242-70new:
+    - Bình thường: BT-90, BT-45, BT-0
+    - Sự cố đứt TỪNG dây chống sét: DCS1-90/45, DCS2-90/45, ...
+    - Sự cố đứt TỪNG dây dẫn pha: DD1-90/45, DD2-90/45, ..., DDn-90/45
+    - Lắp ráp / căng dây 1 bên: CD1B-90
+    """
     arm_labels = [n.label for n in model.nodes if n.is_arm_tip]
-    gw_arm = next((lbl for lbl in arm_labels if lbl.startswith("GW") or lbl.startswith("1-1")), "")
-    phase_arm = next((lbl for lbl in arm_labels if lbl != gw_arm), "")
+    gw_arms = [lbl for lbl in arm_labels if lbl.startswith("GW") or lbl.startswith("1-1")]
+    phase_arms = [lbl for lbl in arm_labels if lbl not in gw_arms]
 
     s2 = round(math.sqrt(0.5), 4)
-    return [
+    combos: List[LoadComboSpec] = [
         LoadComboSpec("CB1", "BT-90 (Bình thường, gió 90°)", True, 1.05, 1.20, 1.0, 0.0),
         LoadComboSpec("CB2", "BT-45 (Bình thường, gió 45°)", True, 1.05, 1.20, s2, s2),
         LoadComboSpec("CB3", "BT-0 (Bình thường, gió dọc tuyến)", True, 1.05, 1.20, 0.0, 1.0),
-        LoadComboSpec("CB4", f"DCS-90 (Đứt dây chống sét {gw_arm}, gió 90°)", bool(gw_arm), 1.05, 1.00, 1.0, 0.0, broken_arm_label=gw_arm),
-        LoadComboSpec("CB5", f"DCS-45 (Đứt dây chống sét {gw_arm}, gió 45°)", bool(gw_arm), 1.05, 1.00, s2, s2, broken_arm_label=gw_arm),
-        LoadComboSpec("CB6", f"DD-90 (Đứt 1 dây pha {phase_arm}, gió 90°)", bool(phase_arm), 1.05, 1.00, 1.0, 0.0, broken_arm_label=phase_arm),
-        LoadComboSpec("CB7", f"DD-45 (Đứt 1 dây pha {phase_arm}, gió 45°)", bool(phase_arm), 1.05, 1.00, s2, s2, broken_arm_label=phase_arm),
-        LoadComboSpec("CB8", "CD1B-90 (Căng dây 1 bên, gió 90°)", True, 1.05, 1.00, 1.0, 0.0, one_side_only=True),
     ]
+
+    idx = 4
+    # Sự cố đứt TỪNG dây chống sét (gió 90° và 45°)
+    for g_i, g_lbl in enumerate(gw_arms, start=1):
+        combos.append(
+            LoadComboSpec(
+                f"CB{idx}",
+                f"DCS{g_i}-90 (Đứt DCS {g_lbl}, gió 90°)",
+                True, 1.05, 1.00, 1.0, 0.0, broken_arm_label=g_lbl,
+            )
+        )
+        idx += 1
+        combos.append(
+            LoadComboSpec(
+                f"CB{idx}",
+                f"DCS{g_i}-45 (Đứt DCS {g_lbl}, gió 45°)",
+                True, 1.05, 1.00, s2, s2, broken_arm_label=g_lbl,
+            )
+        )
+        idx += 1
+
+    # Sự cố đứt TỪNG dây dẫn pha (gió 90° và 45°)
+    for p_i, p_lbl in enumerate(phase_arms, start=1):
+        combos.append(
+            LoadComboSpec(
+                f"CB{idx}",
+                f"DD{p_i}-90 (Đứt dây pha {p_lbl}, gió 90°)",
+                True, 1.05, 1.00, 1.0, 0.0, broken_arm_label=p_lbl,
+            )
+        )
+        idx += 1
+        combos.append(
+            LoadComboSpec(
+                f"CB{idx}",
+                f"DD{p_i}-45 (Đứt dây pha {p_lbl}, gió 45°)",
+                True, 1.05, 1.00, s2, s2, broken_arm_label=p_lbl,
+            )
+        )
+        idx += 1
+
+    # Căng dây 1 bên (lắp ráp)
+    combos.append(
+        LoadComboSpec(f"CB{idx}", "CD1B-90 (Căng dây 1 bên, gió 90°)", True, 1.05, 1.00, 1.0, 0.0, one_side_only=True)
+    )
+    return combos
 
 
 def _assemble_stiffness_matrix(
