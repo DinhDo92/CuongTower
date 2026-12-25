@@ -1,0 +1,15 @@
+# Build & installer artifacts (do not commit)
+build/
+dist/
+*.exe
+*.spec
+__pycache__/
+*.pyc
+.pytest_cache/
+*.log
+
+# Local reference files
+*.pdf
+*.xlsx
+*.html
+!cuongtower/data/*.json
