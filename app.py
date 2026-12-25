@@ -26,6 +26,7 @@ from cuongtower.cad_io import (
     export_tower_to_dxf_bytes,
     import_tower_from_dxf_bytes,
 )
+from cuongtower.frame_3d import solve_tower_frame_3d
 from cuongtower.load_cases import (
     ArmLoadInput,
     LoadComboSpec,
@@ -351,7 +352,23 @@ with tab_3d:
                 st.session_state.tower_model = t_model
 
         st.divider()
-        st.markdown("#### 👁️ Hiển thị CAD 3D")
+        st.markdown("#### 👁️ Hiển thị CAD 3D & Gối tựa")
+        sup_choice = st.radio("Liên kết chân cột", ["Ngàm (Fixed)", "Khớp (Pinned)"], horizontal=True)
+        model_choice = st.radio("Mô hình phân tích", ["Khung 3D (6 DOF — có M_tư)", "Giàn 3D (3 DOF)"], horizontal=False)
+        support_type = "fixed" if sup_choice.startswith("Ngàm") else "pinned"
+        use_frame_3d = model_choice.startswith("Khung")
+
+        # Giải lại theo đúng lựa chọn Ngàm/Khớp & Khung/Giàn
+        if use_frame_3d:
+            m_tu_map, base_m_map = solve_tower_frame_3d(
+                t_model, lib, support_type=support_type, bolt_grade=bolt_grade, curve=curve
+            )
+            st.session_state.base_moments_knm = base_m_map
+            st.session_state.member_moments_knm = m_tu_map
+        else:
+            st.session_state.base_moments_knm = {}
+            st.session_state.member_moments_knm = {}
+
         seg_choice = st.selectbox("Chọn phân đoạn cột", ["Tất cả"] + t_model.segments, index=0)
         color_mode = st.radio("Chế độ tô màu thanh", ["HSUD", "Ứng suất (MPa)"], horizontal=True)
         chk1, chk2 = st.columns(2)
@@ -467,10 +484,12 @@ with tab_3d:
     b_left, b_right = st.columns([1.05, 1.25], gap="medium")
     with b_left:
         st.plotly_chart(build_force_profile_figure(t_model), use_container_width=True)
-        st.markdown("#### Phản lực 4 chân móng (kN)")
+        st.markdown(f"#### Phản lực 4 chân móng — **{sup_choice}** (kN & kN·m)")
+        bm_map = st.session_state.get("base_moments_knm", {})
         reac_rows = []
         for nid, (rx, ry, rz) in t_model.reactions_kn.items():
             nd = t_model.nodes[nid]
+            mx, my, mz = bm_map.get(nid, (0.0, 0.0, 0.0))
             reac_rows.append(
                 {
                     "Chân móng": nd.label,
@@ -478,6 +497,9 @@ with tab_3d:
                     "Rx (kN)": round(rx, 1),
                     "Ry (kN)": round(ry, 1),
                     "Rz (kN)": round(rz, 1),
+                    "Mx (kN·m)": round(mx, 2),
+                    "My (kN·m)": round(my, 2),
+                    "Mz (kN·m)": round(mz, 2),
                     "Trạng thái": "Nén" if rz >= 0 else "Nhổ",
                 }
             )
@@ -495,6 +517,7 @@ with tab_3d:
                 "Đoạn": m.segment,
                 "Tiết diện": m.section_name,
                 "N (kN)": round(m.axial_kn, 1),
+                "M_tư (kN·m)": round(max(m.check.m_max_knm, m.check.m_min_knm), 3),
                 "σ_max (MPa)": m.check.sigma_max_mpa,
                 "σ_min (MPa)": m.check.sigma_min_mpa,
                 "f (MPa)": m.check.f_mpa,
