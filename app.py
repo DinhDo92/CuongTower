@@ -442,6 +442,20 @@ with tab_3d:
             st.session_state.member_moments_knm = {}
 
         seg_choice = st.selectbox("Chọn phân đoạn cột", ["Tất cả"] + t_model.segments, index=0)
+        sym_groups, mem_to_sym_group = build_symmetric_groups(t_model)
+        grp_labels_map = {
+            "Tất cả": "Tất cả",
+            **{
+                g.group_code: f"{g.group_code} {g.segment} - {g.member_type} ({g.count} thanh, {g.section_name})"
+                for g in sym_groups
+            },
+        }
+        grp_choice = st.selectbox(
+            "Soi nhóm đồng dạng trên 3D",
+            list(grp_labels_map.keys()),
+            format_func=lambda k: grp_labels_map[k],
+            index=0,
+        )
         color_mode = st.radio("Chế độ tô màu thanh", ["HSUD", "Ứng suất (MPa)"], horizontal=True)
         chk1, chk2 = st.columns(2)
         show_loads = chk1.checkbox("Mũi tên gió", value=True)
@@ -450,10 +464,17 @@ with tab_3d:
         show_labels = chk3.checkbox("Nhãn xà", value=True)
         dark_cad = chk4.checkbox("Nền CAD tối", value=True)
         show_member_ids = st.checkbox(
-            "Hiện số hiệu từng thanh (ID)",
+            "Hiện nhãn thanh / nhóm trên 3D",
             value=True,
-            help="Nên chọn riêng 1 phân đoạn (Đ1..Đn) để đọc số hiệu từng thanh rõ nhất.",
+            help="Nên chọn riêng 1 phân đoạn (Đ1..Đn) hoặc 1 nhóm đồng dạng để đọc rõ nhất.",
         )
+        lbl_mode_ui = st.radio(
+            "Kiểu nhãn trên 3D",
+            ["Mã nhóm [1]..[n]", "Số hiệu thanh (ID)", "Cả hai (ID[Nhóm])"],
+            horizontal=False,
+            index=0,
+        )
+        lbl_mode = "group" if lbl_mode_ui.startswith("Mã") else ("id" if lbl_mode_ui.startswith("Số") else "both")
 
         st.divider()
         opt_c1, opt_c2 = st.columns(2)
@@ -553,6 +574,9 @@ with tab_3d:
             dark_mode=dark_cad,
             color_mode=color_mode,
             show_member_ids=show_member_ids,
+            member_group_map=mem_to_sym_group,
+            label_mode=lbl_mode,
+            highlight_group=grp_choice,
         )
         st.plotly_chart(fig_3d, use_container_width=True)
 
