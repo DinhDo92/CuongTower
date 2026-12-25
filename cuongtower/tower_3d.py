@@ -633,6 +633,53 @@ def optimize_tower_sections(
     return logs
 
 
+def apply_manual_top_loads(
+    model: TowerModel3D,
+    fx_kn: float = 0.0,
+    fy_kn: float = 0.0,
+    fz_kn: float = 0.0,
+    mode: str = "add",
+    target: str = "top_corners",
+    mx_knm: float = 0.0,
+    my_knm: float = 0.0,
+    mz_knm: float = 0.0,
+) -> Tuple[List[int], Dict[int, Tuple[float, float, float]]]:
+    """Áp dụng lực đầu cột nhập tay (kN & kN·m) trực tiếp lên mô hình 3D FEM.
+
+    - mode:
+      + "add": cộng thêm vào model.nodal_loads_kn hiện có
+      + "replace": xóa toàn bộ tải gió/dây cũ, chỉ giữ lực nhập tay
+    - target:
+      + "top_corners": chia đều lực lên các nút thân cao nhất (không tính đầu xà)
+      + tên nhãn đầu xà cụ thể (VD: "GW1", "1-1 (Trái)", "L1")
+    Trả về (danh sách node_id được gán lực, dict nodal_moments_knm cho solver Khung 3D).
+    """
+    if mode == "replace" or not model.nodal_loads_kn:
+        model.nodal_loads_kn = {n.id: (0.0, 0.0, 0.0) for n in model.nodes}
+
+    if target == "top_corners":
+        body_nodes = [n for n in model.nodes if not n.is_arm_tip]
+        max_z = max(n.z for n in body_nodes)
+        target_nodes = [n for n in body_nodes if abs(n.z - max_z) < 0.05]
+    else:
+        target_nodes = [n for n in model.nodes if n.label == target]
+
+    if not target_nodes:
+        return [], {}
+
+    n_t = float(len(target_nodes))
+    nodal_moments: Dict[int, Tuple[float, float, float]] = {}
+    t_ids: List[int] = []
+    for n in target_nodes:
+        ox, oy, oz = model.nodal_loads_kn.get(n.id, (0.0, 0.0, 0.0))
+        model.nodal_loads_kn[n.id] = (ox + fx_kn / n_t, oy + fy_kn / n_t, oz + fz_kn / n_t)
+        if abs(mx_knm) > 1e-9 or abs(my_knm) > 1e-9 or abs(mz_knm) > 1e-9:
+            nodal_moments[n.id] = (mx_knm / n_t, my_knm / n_t, mz_knm / n_t)
+        t_ids.append(n.id)
+
+    return t_ids, nodal_moments
+
+
 def hsud_color(hsud: float, status: str = "ĐẠT") -> str:
     """Bảng màu mức độ sử dụng giống video TowerCAD-VN."""
     if status != "ĐẠT" or hsud > 1.0:
