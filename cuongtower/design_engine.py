@@ -22,6 +22,7 @@ from .sections import Section, SectionLibrary
 
 KN_TO_KGF = 101.97162129779283
 KGF_TO_KN = 1.0 / KN_TO_KGF
+KNM_TO_KGCM = 10197.162129779283  # 1 kN·m = 101.9716 kgf × 100 cm
 
 # Giới hạn độ mảnh [λ_gh] mặc định theo loại thanh cột điện (TCVN 5575:2024 & thực hành D242-70new)
 MEMBER_TYPE_SLENDERNESS: Dict[str, float] = {
@@ -101,6 +102,8 @@ class MemberInput:
     bolt_grade: str = "5.6"          # Cấp bền bu lông
     curve: str = "b"                 # Đường cong ổn định ("a", "b", "c")
     slenderness_limit: Optional[float] = None
+    m_max_knm: float = 0.0           # Mô-men uốn tương ứng N_max (kN·m)
+    m_min_knm: float = 0.0           # Mô-men uốn tương ứng N_min (kN·m)
 
 
 @dataclass
@@ -130,6 +133,12 @@ class MemberCheckResult:
     # Lực phụ (kgf)
     n_max_kgf: float
     n_min_kgf: float
+    # Mô-men tương ứng chính (kN·m) & phụ (kg·cm)
+    m_max_knm: float
+    m_min_knm: float
+    m_max_kgcm: float
+    m_min_kgcm: float
+    w_cm3: float
     # Ứng suất chính (MPa)
     sigma_max_mpa: float
     sigma_min_mpa: float
@@ -187,10 +196,17 @@ def check_member(inp: MemberInput, lib: SectionLibrary) -> MemberCheckResult:
 
     phi = compute_phi_tcvn5575(lambda_tt, f_mpa=f_mpa, e_mpa=steel.e_mpa, curve=inp.curve)
 
-    # Quy đổi ứng suất: N (kN) / A (cm²) * 10 = MPa (N/mm²)
-    # Vì 1 kN = 1000 N và 1 cm² = 100 mm² => 1000/100 = 10
-    sigma_max_mpa = (inp.n_max_kn * 10.0 / sec.area_cm2) if inp.n_max_kn > 0 else 0.0
-    sigma_min_mpa = (inp.n_min_kn * 10.0 / (phi * sec.area_cm2)) if inp.n_min_kn < 0 else 0.0
+    # Mô-men kháng uốn đàn hồi quanh trục song song cánh (cm³)
+    y_max_cm = max(sec.b_mm / 10.0 - sec.z0_cm, sec.z0_cm, 0.1)
+    w_cm3 = sec.ix_cm4 / y_max_cm
+
+    # Quy đổi ứng suất:
+    # - Lực dọc: N (kN) / A (cm²) * 10 = MPa
+    # - Mô-men:  M (kN·m) / W (cm³) * 1000 = MPa
+    sig_m_max = abs(inp.m_max_knm) * 1000.0 / w_cm3 if abs(inp.m_max_knm) > 1e-6 else 0.0
+    sig_m_min = abs(inp.m_min_knm) * 1000.0 / w_cm3 if abs(inp.m_min_knm) > 1e-6 else 0.0
+    sigma_max_mpa = ((inp.n_max_kn * 10.0 / sec.area_cm2) if inp.n_max_kn > 0 else 0.0) + sig_m_max
+    sigma_min_mpa = ((inp.n_min_kn * 10.0 / (phi * sec.area_cm2)) if inp.n_min_kn < 0 else 0.0) - sig_m_min
 
     hsud_tens = abs(sigma_max_mpa) / f_allow_mpa if f_allow_mpa > 0 else 0.0
     hsud_comp = abs(sigma_min_mpa) / f_allow_mpa if f_allow_mpa > 0 else 0.0
@@ -234,6 +250,11 @@ def check_member(inp: MemberInput, lib: SectionLibrary) -> MemberCheckResult:
         n_min_kn=round(inp.n_min_kn, 2),
         n_max_kgf=round(inp.n_max_kn * KN_TO_KGF, 0),
         n_min_kgf=round(inp.n_min_kn * KN_TO_KGF, 0),
+        m_max_knm=round(inp.m_max_knm, 3),
+        m_min_knm=round(inp.m_min_knm, 3),
+        m_max_kgcm=round(inp.m_max_knm * KNM_TO_KGCM, 0),
+        m_min_kgcm=round(inp.m_min_knm * KNM_TO_KGCM, 0),
+        w_cm3=round(w_cm3, 2),
         sigma_max_mpa=round(sigma_max_mpa, 2),
         sigma_min_mpa=round(sigma_min_mpa, 2),
         sigma_max_kgf_cm2=round(sigma_max_mpa * MPA_TO_KGF_CM2, 1),
